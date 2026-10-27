@@ -5,9 +5,13 @@ class BinarySearchTree:
     """
     A class representing a binary search tree (BST).
     
-    Attributes:
-        root: The root node of the BST.
-        search_cost: The cumulative cost of search operations, i.e., 
+    Attributes
+    ----------
+        root : Node or None
+            The root node of the BST.
+
+        search_cost : int
+            The cumulative cost of search operations, i.e., 
             the total number of nodes visited during all search operations.
     """
 
@@ -19,28 +23,39 @@ class BinarySearchTree:
         """
         Inserts a key into the BST and returns the inserted node.
 
-        Args:
-            key: The value to be inserted into the BST.
+        Args
+        ----
+            key : int
+                The value to be inserted into the BST.
 
-        Returns:
-            The node that was inserted into the BST.
+        Returns
+        -------
+            node : Node
+                The node that was inserted into the BST.
         """
         if not self.root:
             self.root = Node(key)
-            return self.root
+            node = self.root
         else:
-            return self._insert(self.root, key)
+            node = self._insert(self.root, key)
+        return node
 
     def _insert(self, current_node, key):
         """
         Helper method to insert a key into the BST starting from the given node.
 
-        Args:
-            current_node: The node from which to start the insertion.
-            key: The value to be inserted into the BST.
+        Args
+        ----
+            current_node : Node
+                The node from which to start the insertion.
 
-        Returns:
-            The node that was inserted into the BST.
+            key : int
+                The value to be inserted into the BST.
+
+        Returns
+        -------
+            node : Node
+                The node that was inserted into the BST.
         """
 
         if key < current_node.key:
@@ -60,11 +75,19 @@ class BinarySearchTree:
         """
         Searches for a key in the BST and returns the node containing the key, if found.
 
-        Args:
-            key: The value to search for in the BST.
+        Args
+        ----
+            key : int
+                The value to search for in the BST.
 
-        Returns:
-            The node containing the key if found, otherwise None.
+        Returns
+        -------
+            node : Node or None
+                The node containing the key if found, otherwise None.
+
+        Effects
+        -------
+            Updates the search_cost attribute with the number of nodes visited during the search.
         """
         current_node = self.root
         self.search_cost += 1

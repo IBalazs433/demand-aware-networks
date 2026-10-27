@@ -1,7 +1,7 @@
 import random
 
 from src.data_structures.bst import BinarySearchTree
-from src.data_structures.optimal_bst import build_optimal_bst_from_roots
+from src.data_structures.optimal_bst import build_optimal_bst
 
 
 def _search_sequence_cost(tree, requests):
@@ -19,7 +19,7 @@ def test_optimal_bst_has_no_greater_search_cost_than_random_bsts():
         + [0, 2, 4, 5, 7] * 2
     )
 
-    optimal_tree = build_optimal_bst_from_roots(num_nodes, requests)
+    optimal_tree = build_optimal_bst(num_nodes, requests)
     optimal_cost = _search_sequence_cost(optimal_tree, requests)
 
     random_costs = []
@@ -38,6 +38,6 @@ def test_optimal_bst_contains_each_key_and_preserves_bst_order():
     num_nodes = 6
     requests = [2] * 12 + [4] * 6 + [0, 1, 3, 5]
 
-    tree = build_optimal_bst_from_roots(num_nodes, requests)
+    tree = build_optimal_bst(num_nodes, requests)
 
     assert [tree.search(key).key for key in range(num_nodes)] == list(range(num_nodes))

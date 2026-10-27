@@ -3,12 +3,18 @@ from .bst import BinarySearchTree
 def build_optimal_bst(num_nodes, requests):
     """Build an optimal binary search tree from the given request sequence.
 
-    Args:
-        num_nodes (int): The number of nodes in the tree.
-        requests (list of int): The sequence of requests for the nodes.
+    Args
+    ----
+        num_nodes : int
+            The number of nodes in the tree.
 
-    Returns:
-        BinarySearchTree: The constructed optimal binary search tree.
+        requests : list of int
+            The sequence of requests for the nodes.
+
+    Returns
+    -------
+        tree : BinarySearchTree
+            The constructed optimal binary search tree.
     """
     tree = BinarySearchTree()
 
@@ -22,12 +28,18 @@ def build_optimal_bst(num_nodes, requests):
 def _frequencies_from_request_sequence(num_nodes, requests):
     """Compute the frequencies of each node in the request sequence.
 
-    Args:
-        num_nodes (int): The number of nodes in the tree.
-        requests (list of int): The sequence of requests for the nodes.
+    Args
+    ----
+        num_nodes : int
+            The number of nodes in the tree.
 
-    Returns:
-        list of int: The frequencies of each node in the request sequence.
+        requests : list of int
+            The sequence of requests for the nodes.
+
+    Returns
+    -------
+        frequencies : list of int
+            The frequencies of each node in the request sequence.
     """
     frequencies = [0] * num_nodes
     for request in requests:
@@ -38,12 +50,18 @@ def _frequencies_from_request_sequence(num_nodes, requests):
 def _optimal_bst_roots(num_nodes, frequencies):
     """Compute the root indices for an optimal binary search tree.
 
-    Args:
-        num_nodes (int): The number of nodes in the tree.
-        frequencies (list of int): The frequencies of each node in the request sequence.
+    Args
+    ----
+        num_nodes : int
+            The number of nodes in the tree.
 
-    Returns:
-        list of list of int: The root indices for the optimal binary search tree.
+        frequencies : list of int
+            The frequencies of each node in the request sequence.
+
+    Returns
+    -------
+        dp_roots : list of list of int
+            The root indices for the optimal binary search tree.
     """
 
     prefix_sum = [0] * (num_nodes + 1)
@@ -70,13 +88,21 @@ def _optimal_bst_roots(num_nodes, frequencies):
 def _insertion_order_from_roots(dp_roots, i, j):
     """Compute the insertion order for an optimal binary search tree from the root indices.
 
-    Args:
-        dp_roots (list of list of int): The root indices for the optimal binary search tree.
-        i (int): The starting index of the current subtree.
-        j (int): The ending index of the current subtree.
+    Args
+    ----
+        dp_roots : list of list of int
+            The root indices for the optimal binary search tree.
 
-    Returns:
-        list of int: The insertion order for the optimal binary search tree.
+        i : int
+            The starting index of the current subtree.
+
+        j : int
+            The ending index of the current subtree.
+
+    Returns
+    -------
+        insertion_order : list of int
+            The insertion order for the optimal binary search tree.
     """
     if i > j:
         return []

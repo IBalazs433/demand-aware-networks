@@ -1,15 +1,20 @@
 from .bst_network import BinarySearchTreeNetwork
 
 def build_optimal_bst_network(num_nodes, requests):
-    """Build an optimal binary search tree network from the given request sequence.
+    """ Build an optimal binary search tree network from the given request sequence.
 
-    Args:
-        num_nodes (int): The number of nodes in the network.
-        requests (list of int): The sequence of requests for the nodes.
+        Args
+        ----
+            num_nodes : int
+                The number of nodes in the network.
 
-    Returns:
-        BinarySearchTreeNetwork: The constructed optimal binary search tree network.
-    """
+            requests : list of int
+                The sequence of requests for the nodes.
+
+        Returns
+        -------
+            network : BinarySearchTreeNetwork
+                The constructed optimal binary search tree network."""
     network = BinarySearchTreeNetwork()
 
     request_matrix = _build_request_matrix(num_nodes, requests)

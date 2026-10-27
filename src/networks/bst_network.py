@@ -5,9 +5,13 @@ class BinarySearchTreeNetwork:
     """
     A class representing a binary search tree network.
 
-    Attributes:
-        root (Node): The root node of the binary search tree.
-        communication_cost (int): The total communication cost incurred by requests, i.e.,
+    Attributes
+    ----------
+        root : Node
+            The root node of the binary search tree.
+
+        communication_cost : int
+            The total communication cost incurred by requests, i.e.,
             the sum of the path lengths for all requests made in the network.
     """
     def __init__(self):
@@ -18,51 +22,69 @@ class BinarySearchTreeNetwork:
         """
         Inserts a new node with the given key into the binary search tree.
 
-        Args:
-            key: The key of the node to be inserted.
+        Args
+        ----
+            key : int
+                The key of the node to be inserted.
 
-        Returns:
-            Node: The newly inserted node.
+        Returns
+        -------
+            node : Node
+                The newly inserted node.
         """
         if self.root is None:
             self.root = Node(key)
-            return self.root
+            node = self.root
         else:
-            return self._insert(self.root, key)
-
+            node = self._insert(self.root, key)
+        return node
+    
     def _insert(self, current_node, key):
         """
         Helper method to insert a new node with the given key into the binary search tree.
 
-        Args:
-            current_node (Node): The current node being examined.
-            key: The key of the node to be inserted.
+        Args
+        ----
+            current_node : Node
+                The current node being examined.
 
-        Returns:
-            Node: The newly inserted node.
+            key : int
+                The key of the node to be inserted.
+
+        Returns
+        -------
+            node : Node
+                The newly inserted node.
         """
         if key < current_node.key:
-            if current_node.left is None:
-                current_node.left = Node(key)
-                return current_node.left
-            else:
+            if current_node.left:
                 return self._insert(current_node.left, key)
-        else:
-            if current_node.right is None:
-                current_node.right = Node(key)
-                return current_node.right
             else:
+                current_node.left = Node(key, parent=current_node)
+                return current_node.left
+        else:
+            if current_node.right:
                 return self._insert(current_node.right, key)
+            else:
+                current_node.right = Node(key, parent=current_node)
+                return current_node.right
 
     def search(self, key):
         """
         Searches for a node with the given key in the binary search tree.
 
-        Args:
-            key: The key of the node to search for.
+        Args
+        ----
+            key : int
+                The key of the node to search for.
 
-        Returns:
-            tuple: A tuple containing the found node (or None if not found) and its depth in the tree.
+        Returns
+        -------
+            current_node : Node
+                The found node (or None if not found).
+
+            depth : int
+                The depth of the found node in the tree.
         """
         current_node = self.root
         depth = 0
@@ -82,12 +104,18 @@ class BinarySearchTreeNetwork:
         """
         Handles a request from a sender node to a receiver node in the binary search tree network.
 
-        Args:
-            sender_key: The key of the sender node.
-            receiver_key: The key of the receiver node.
+        Args
+        ----
+            sender_key : int
+                The key of the sender node.
 
-        Returns:
-            int: The path length between the sender and receiver nodes, or None if any of the nodes are not found.
+            receiver_key : int
+                The key of the receiver node.
+
+        Returns
+        -------
+            path_length : int
+                The path length between the sender and receiver nodes, or None if any of the nodes are not found.
         """
         lca_node, lca_depth = self._lca(sender_key, receiver_key)
         sender_node, sender_depth = self.search(sender_key)
@@ -104,12 +132,21 @@ class BinarySearchTreeNetwork:
         """
         Finds the lowest common ancestor (LCA) of two nodes with the given keys in the binary search tree.
 
-        Args:
-            key1: The key of the first node.
-            key2: The key of the second node.
+        Args
+        ----
+            key1 : int
+                The key of the first node.
 
-        Returns:
-            tuple: A tuple containing the LCA node (or None if not found) and its depth in the tree.
+            key2 : int
+                The key of the second node.
+
+        Returns
+        -------
+            lca_node : Node
+                The lowest common ancestor node (or None if not found).
+
+            depth : int
+                The depth of the LCA node in the tree.
         """
         current_node = self.root
         depth = 0
@@ -124,5 +161,3 @@ class BinarySearchTreeNetwork:
             else:
                 return current_node, depth
         return None, depth
-
-    
