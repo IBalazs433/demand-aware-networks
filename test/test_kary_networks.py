@@ -1,0 +1,97 @@
+from itertools import accumulate
+
+import pytest
+
+from src.data_structures.kary_splay_tree import KarySplayTree
+from src.data_structures.kary_tree import KaryTree
+from src.networks.kary_network import KaryTreeNetwork
+from src.networks.kary_splay_network import KarySplayNetwork
+from test.helpers import assert_splay_network_counters
+
+
+def node_by_key(tree, key):
+    node = tree.root
+    while node is not None and node.key != key:
+        node = node.children[node.child_index_for(key)]
+    return node
+
+
+def assert_kary_invariants(tree, keys):
+    seen = set()
+
+    def visit(node, parent, lower, upper):
+        if node is None:
+            return
+        assert node not in seen
+        seen.add(node)
+        assert node.parent is parent
+        assert len(node.children) == tree.k
+        assert len(node.routing_keys) == tree.k - 1
+        assert node.routing_keys == sorted(node.routing_keys)
+        assert lower <= node.key < upper
+        bounds = [lower, *node.routing_keys, upper]
+        for index, child in enumerate(node.children):
+            visit(child, node, bounds[index], bounds[index + 1])
+
+    visit(tree.root, None, float("-inf"), float("inf"))
+    assert {node.key for node in seen} == set(keys)
+
+
+@pytest.mark.parametrize("k", [2, 3, 5])
+def test_static_tree_searches_existing_keys(k):
+    tree = KaryTree(range(1, 11), k=k, seed=4)
+    before = tree.total_search_cost
+
+    assert tree._search(7).key == 7
+    assert tree.total_search_cost > before
+    assert len(tree.cumulative_search_costs) == 1
+    assert_kary_invariants(tree, range(1, 11))
+
+
+def test_static_network_counts_path_distance():
+    network = KaryTreeNetwork(
+        range(7),
+        [(0, 6), (2, 3), (1, 5)],
+        seed=2,
+    )
+
+    assert network.cumulative_communication_costs[-1] == network.total_communication_cost
+    assert len(network.cumulative_communication_costs) == 3
+    assert_kary_invariants(network, range(7))
+
+
+@pytest.mark.parametrize("k", [2, 3, 4])
+def test_splay_tree_accesses_splay_found_node(k):
+    tree = KarySplayTree(range(1, 12), k=k, seed=1)
+
+    assert tree._search(8).key == 8
+    assert tree.root.key == 8
+    assert_kary_invariants(tree, range(1, 12))
+
+
+def test_splay_network_makes_distinct_request_endpoints_adjacent():
+    network = KarySplayNetwork(range(15), [(1, 13)], seed=3)
+
+    sender = node_by_key(network, 1)
+    receiver = node_by_key(network, 13)
+    assert sender.parent is receiver or receiver.parent is sender
+    assert network.total_rotations == 4
+    assert_splay_network_counters(network, 1)
+    assert_kary_invariants(network, range(15))
+
+
+def test_splay_network_lca_does_not_restructure():
+    network = KarySplayNetwork(range(10), seed=3)
+    root = network.root
+
+    for u in range(10):
+        for v in range(10):
+            ancestor = network._lca(u, v)
+            for key in (u, v):
+                node = network._search(key)
+                while node is not ancestor:
+                    node = node.parent
+                    assert node is not None
+            assert (ancestor.parent is None) == (ancestor is root)
+
+    assert network.root is root
