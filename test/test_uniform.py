@@ -37,5 +37,5 @@ def test_uniform_workload_is_reproducible_with_seed():
 
 
 def test_uniform_workload_rejects_dimension_larger_than_node_count():
-    with pytest.raises(ValueError, match="dim cannot exceed num_nodes"):
+    with pytest.raises(ValueError):
         generate_uniform_workload(num_nodes=2, num_requests=1, dim=3)

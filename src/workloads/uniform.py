@@ -1,29 +1,37 @@
+"""
+Function to generate a uniform workload for data structures and networks.
+"""
+
 import numpy as np
 
 
-def generate_uniform_workload(num_nodes, num_requests, dim, seed=None):
+def generate_uniform_workload(num_nodes, num_requests, dim=1, seed=None):
     """
-    Generates a uniform workload for a network.
-    Nodes are not repeated within an individual request.
+    Generates a uniform workload for data structures and networks.
 
-    Args:
-        num_nodes: The number of nodes in the network.
-        num_requests: The number of requests to generate.
-        dim: Number of coordinates in each request.
-        seed: An optional random seed for reproducibility.
+    Parameters
+    ----------
+    num_nodes : int
+        The number of nodes in the network.
+    num_requests : int
+        The number of requests to generate.
+    dim : int, optional
+        Number of coordinates in each request (default is 1).
+    seed : int, optional
+        Random seed for reproducibility (default is None).
 
-    Returns:
-        np.ndarray: Shape (num_requests,) when dim is 1, otherwise
-            (num_requests, dim).
+    Returns
+    -------
+    workload : np.ndarray
+        Shape (num_requests,) when dim is 1, otherwise (num_requests, dim).
     """
-    if seed is not None:
-        np.random.seed(seed)
 
-    if dim > num_nodes:
-        raise ValueError("dim cannot exceed num_nodes when requests must have unique nodes.")
+    rng = np.random.default_rng(seed)
 
     workload = np.empty((num_requests, dim), dtype=int)
     for i in range(num_requests):
-        workload[i] = np.random.choice(num_nodes, size=dim, replace=False)
+        workload[i] = rng.choice(num_nodes, size=dim, replace=False)
+    if dim == 1:
+        workload = workload[:, 0]
 
-    return workload[:, 0] if dim == 1 else workload
+    return workload

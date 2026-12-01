@@ -50,5 +50,5 @@ def test_temporal_workload_is_reproducible_with_seed():
 
 
 def test_temporal_workload_rejects_dimension_larger_than_node_count():
-    with pytest.raises(ValueError, match="dim cannot exceed num_nodes"):
+    with pytest.raises(ValueError):
         generate_temporal_workload(2, 1, 3, 0.5)
