@@ -1,110 +1,142 @@
+"""
+Class representing an Optimal Binary Search Tree (Optimal BST).
+"""
+import numpy as np
+from collections import Counter
+
 from .bst import BinarySearchTree
 
-def build_optimal_bst(num_nodes, requests):
-    """Build an optimal binary search tree from the given request sequence.
 
-    Args
-    ----
-        num_nodes : int
-            The number of nodes in the tree.
-
-        requests : list of int
-            The sequence of requests for the nodes.
-
-    Returns
-    -------
-        tree : BinarySearchTree
-            The constructed optimal binary search tree.
+class OptimalBinarySearchTree(BinarySearchTree):
     """
-    tree = BinarySearchTree()
+    A class representing an Optimal Binary Search Tree (Optimal BST).
 
-    frequencies = _frequencies_from_request_sequence(num_nodes, requests)
-    dp_roots = _optimal_bst_roots(num_nodes, frequencies)
-    insertion_order = _insertion_order_from_roots(dp_roots, 0, num_nodes - 1)
-    for index in insertion_order:
-        tree.insert(index)
-    return tree
+    The tree is constructed to minimize the total search cost for the given access sequence.
 
-def _frequencies_from_request_sequence(num_nodes, requests):
-    """Compute the frequencies of each node in the request sequence.
+    Parameters
+    ----------
+    node_keys : list[int]
+        The keys to be inserted into the Optimal BST.
+    access_seq : list[int]
+        The sequence of keys to access after insertion.
 
-    Args
-    ----
-        num_nodes : int
-            The number of nodes in the tree.
+    Attributes
+    ----------
+    root : Node or None
+        The root node of the Optimal BST.
+    total_search_cost : int
+        Cumulative number of nodes visited during all searches.
+    cumulative_search_costs : list of int
+        Cumulative search costs after each search.
+    frequencies : collections.Counter
+        The frequencies of each key in the access sequence.
+    """
 
-        requests : list of int
-            The sequence of requests for the nodes.
+    def __init__(
+        self,
+        node_keys: list[int],
+        access_seq: list[int]
+    ) -> None:
+        """
+        Initialize the Optimal Binary Search Tree.
 
-    Returns
-    -------
+        Parameters
+        ----------
+        node_keys : list[int]
+            The keys to be inserted into the Optimal BST.
+        access_seq : list[int]
+            The sequence of keys to access after insertion.
+        """
+        node_keys = sorted(list(node_keys))
+        access_seq = list(access_seq)
+
+        self.frequencies = Counter(access_seq)
+        frequencies = [self.frequencies[key] for key in node_keys]
+
+        roots = self._optimal_bst_dp(frequencies)
+        insertion_order = self._insertion_order(node_keys, roots, 0, len(node_keys) - 1)
+
+        super().__init__(insertion_order, access_seq, insertion_strategy="fixed")
+
+    @staticmethod
+    def _optimal_bst_dp(frequencies):
+        """
+        Compute the minimum costs and root indices for every key interval using dynamic programming.
+
+        Parameters
+        ----------
         frequencies : list of int
-            The frequencies of each node in the request sequence.
-    """
-    frequencies = [0] * num_nodes
-    for request in requests:
-        if 0 <= request < num_nodes:
-            frequencies[request] += 1
-    return frequencies
+            The frequencies of each key in the access sequence.
 
-def _optimal_bst_roots(num_nodes, frequencies):
-    """Compute the root indices for an optimal binary search tree.
+        Returns
+        -------
+        roots : list of list of int
+            The root indices for each key interval.
+        """
+        # Compute prefix sums of frequencies for efficient interval weight calculation.
+        size = len(frequencies)
+        prefix_sums = [0] * (size + 1)
+        for index, frequency in enumerate(frequencies):
+            prefix_sums[index + 1] = prefix_sums[index] + frequency
 
-    Args
-    ----
-        num_nodes : int
-            The number of nodes in the tree.
+        # Initialize the cost and root matrices for dynamic programming.
+        costs = [[0] * size for _ in range(size)]
+        roots = [[0] * size for _ in range(size)]
 
-        frequencies : list of int
-            The frequencies of each node in the request sequence.
+        # Fill the cost and root matrices using dynamic programming.
+        # Consider all possible roots for the current interval and choose the one with the minimum cost.
+        for interval_size in range(1, size + 1):
+            for start in range(size - interval_size + 1):
+                end = start + interval_size - 1
+                interval_weight = prefix_sums[end + 1] - prefix_sums[start]
+                best_cost = np.inf
 
-    Returns
-    -------
-        dp_roots : list of list of int
-            The root indices for the optimal binary search tree.
-    """
+                for root in range(start, end + 1):
+                    left_cost = costs[start][root - 1] if root > start else 0
+                    right_cost = costs[root + 1][end] if root < end else 0
+                    cost = left_cost + right_cost + interval_weight
 
-    prefix_sum = [0] * (num_nodes + 1)
-    for i in range(num_nodes):
-        prefix_sum[i + 1] = prefix_sum[i] + frequencies[i]
+                    if cost < best_cost:
+                        best_cost = cost
+                        roots[start][end] = root
 
-    dp_costs = [[0] * num_nodes for _ in range(num_nodes)]
-    dp_roots = [[0] * num_nodes for _ in range(num_nodes)]
+                costs[start][end] = best_cost
 
-    for length in range(1, num_nodes + 1):
-        for i in range(num_nodes - length + 1):
-            j = i + length - 1
-            dp_costs[i][j] = float('inf')
-            for r in range(i, j + 1):
-                left_cost = dp_costs[i][r - 1] if r > i else 0
-                right_cost = dp_costs[r + 1][j] if r < j else 0
-                total_cost = left_cost + right_cost + prefix_sum[j + 1] - prefix_sum[i]
-                if total_cost < dp_costs[i][j]:
-                    dp_costs[i][j] = total_cost
-                    dp_roots[i][j] = r
+        return roots
 
-    return dp_roots
+    @classmethod
+    def _insertion_order(
+        cls,
+        node_keys: list[int],
+        roots: list[list[int]],
+        start: int,
+        end: int,
+    ) -> list[int]:
+        """
+        Compute the insertion order for the Optimal BST based on the root indices.
 
-def _insertion_order_from_roots(dp_roots, i, j):
-    """Compute the insertion order for an optimal binary search tree from the root indices.
+        Parameters
+        ----------
+        node_keys : list[int]
+            The keys to be inserted into the Optimal BST.
+        roots : list[list[int]]
+            The root indices for each key interval.
+        start : int
+            The starting index of the current key interval.
+        end : int
+            The ending index of the current key interval.
 
-    Args
-    ----
-        dp_roots : list of list of int
-            The root indices for the optimal binary search tree.
+        Returns
+        -------
+        insertion_order : list[int]
+            The order in which keys should be inserted to form the Optimal BST.
+        """
+        if start > end:
+            return []
 
-        i : int
-            The starting index of the current subtree.
-
-        j : int
-            The ending index of the current subtree.
-
-    Returns
-    -------
-        insertion_order : list of int
-            The insertion order for the optimal binary search tree.
-    """
-    if i > j:
-        return []
-    r = dp_roots[i][j]
-    return [r] + _insertion_order_from_roots(dp_roots, i, r - 1) + _insertion_order_from_roots(dp_roots, r + 1, j)
+        root = roots[start][end]
+        return (
+            [node_keys[root]]
+            + cls._insertion_order(node_keys, roots, start, root - 1)
+            + cls._insertion_order(node_keys, roots, root + 1, end)
+        )

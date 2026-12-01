@@ -1,101 +1,128 @@
-from src.nodes.node import Node
+"""
+Class representing a Binary Search Tree (BST).
+"""
+
+import random
+
+from ..nodes import BinaryNode
 
 
 class BinarySearchTree:
     """
     A class representing a binary search tree (BST).
-    
+
+    After initialization, the BST will have all the keys inserted and 
+    the access sequence processed.
+
+    Parameters
+    ----------
+    node_keys : list[int]
+        The keys to be inserted into the BST.
+    access_seq : list[int]
+        The sequence of keys to access after insertion.
+    insertion_strategy : "fixed" or "random", default is "fixed"
+        Strategy used to determine the insertion order (default is "fixed").
+    seed : int or None, optional
+        The random seed used when insertion_strategy is "random".
+
     Attributes
     ----------
-        root : Node or None
-            The root node of the BST.
-
-        search_cost : int
-            The cumulative cost of search operations, i.e., 
-            the total number of nodes visited during all search operations.
+    root : BinaryNode or None
+        The root node of the BST.
+    total_search_cost : int
+        Cumulative number of nodes visited during all searches.
+    cumulative_search_costs : list[int]
+        Cumulative search costs after each search.
     """
 
-    def __init__(self):
+    node_class = BinaryNode
+
+    def __init__(
+        self,
+        node_keys: list[int] = [],
+        access_seq: list[int] = [],
+        insertion_strategy: str = "fixed", 
+        seed: int | None = None
+    ) -> None:
+        """
+        Initialize the Binary Search Tree (BST) with the given keys and access sequence.
+        """
+        node_keys = list(node_keys)
+        access_seq = list(access_seq)
+
         self.root = None
-        self.search_cost = 0
+        self.total_search_cost = 0
+        self.cumulative_search_costs = []
 
-    def insert(self, key):
+        self._rng = random.Random(seed)
+
+        if insertion_strategy == "random":
+            self._rng.shuffle(node_keys)
+
+        for key in node_keys:
+            self._insert(key)
+
+        for access_key in access_seq:
+            self._search(access_key)
+
+    def _insert(self, key: int) -> BinaryNode:
         """
-        Inserts a key into the BST and returns the inserted node.
+        Insert a key into the BST.
 
-        Args
-        ----
-            key : int
-                The value to be inserted into the BST.
+        Parameters
+        ----------
+        key : int
+            The key to be inserted into the BST.
 
         Returns
         -------
-            node : Node
-                The node that was inserted into the BST.
+        BinaryNode
+            The newly inserted node.
         """
-        if not self.root:
-            self.root = Node(key)
-            node = self.root
-        else:
-            node = self._insert(self.root, key)
-        return node
+        if self.root is None:
+            self.root = self.node_class(key)
+            return self.root
 
-    def _insert(self, current_node, key):
-        """
-        Helper method to insert a key into the BST starting from the given node.
-
-        Args
-        ----
-            current_node : Node
-                The node from which to start the insertion.
-
-            key : int
-                The value to be inserted into the BST.
-
-        Returns
-        -------
-            node : Node
-                The node that was inserted into the BST.
-        """
-
-        if key < current_node.key:
-            if current_node.left:
-                return self._insert(current_node.left, key)
+        current_node = self.root
+        while True:
+            if key < current_node.key:
+                if current_node.left is None:
+                    current_node.left = self.node_class(key, parent=current_node)
+                    return current_node.left
+                current_node = current_node.left
             else:
-                current_node.left = Node(key, parent=current_node)
-                return current_node.left
-        else:
-            if current_node.right:
-                return self._insert(current_node.right, key)
-            else:
-                current_node.right = Node(key, parent=current_node)
-                return current_node.right
+                if current_node.right is None:
+                    current_node.right = self.node_class(key, parent=current_node)
+                    return current_node.right
+                current_node = current_node.right
 
-    def search(self, key):
+    def _search(self, key: int) -> BinaryNode | None:
         """
-        Searches for a key in the BST and returns the node containing the key, if found.
+        Search for a key in the BST and update the search costs.
 
-        Args
-        ----
-            key : int
-                The value to search for in the BST.
+        Parameters
+        ----------
+        key : int
+            The key to search for in the BST.
 
         Returns
         -------
-            node : Node or None
-                The node containing the key if found, otherwise None.
-
-        Effects
-        -------
-            Updates the search_cost attribute with the number of nodes visited during the search.
+        BinaryNode or None
+            The node containing the key if found, otherwise None.
         """
         current_node = self.root
-        self.search_cost += 1
+        cost = 0
 
-        while current_node and current_node.key != key:
-            self.search_cost += 1
+        while current_node is not None:
+            cost += 1
+            if current_node.key == key:
+                break
             if key < current_node.key:
                 current_node = current_node.left
             else:
                 current_node = current_node.right
+
+        self.cumulative_search_costs.append(self.total_search_cost + cost)
+        self.total_search_cost += cost
+
         return current_node
