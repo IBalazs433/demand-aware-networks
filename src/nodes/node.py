@@ -1,40 +1,49 @@
+"""
+Class representing a generic node.
+"""
+
 class Node:
     """
-    A class representing a node in a binary tree.
+    Class representing a generic node.
 
-    Attributes:
-        key: The value stored in the node.
-        parent: The parent node of this node.
-        left: The left child node.
-        right: The right child node.
+    Attributes
+    ----------
+    _key : int
+        The identifier of the node.
 
-    Properties:
-        is_left_child: Returns True if this node is the left child of its parent.
-        is_right_child: Returns True if this node is the right child of its parent.
+    Properties
+    ----------
+    key : int
+        The key of the node.
+    parent : "Node" | None
+        The parent of the node.
     """
 
-    def __init__(self, key, parent=None):
-        self.key = key
-        self.parent = parent
-        self.left = None
-        self.right = None
-
-    def __str__(self):
+    def __init__(
+        self,
+        key: int,
+        parent:"Node" | None = None,
+    ) -> None:
         """
-        Returns a string representation of the node.
+        Initialize a new Node.
         """
-        return f"Node(key={self.key})"
-
-    @property
-    def is_left_child(self):
-        """
-        Returns True if this node is the left child of its parent.
-        """
-        return self.parent and self.parent.left == self
+        self._key = key
+        self._parent = parent
 
     @property
-    def is_right_child(self):
+    def key(self) -> int:
         """
-        Returns True if this node is the right child of its parent.
+        Get the key of the node.
         """
-        return self.parent and self.parent.right == self
+        return self._key
+
+    @property
+    def parent(self) -> "Node" | None:
+        """
+        Get the parent of the node.
+        """
+        return self._parent
+
+    @parent.setter
+    def parent(self, value: "Node" | None) -> None:
+        self._parent = value

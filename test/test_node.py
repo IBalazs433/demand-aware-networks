@@ -1,28 +1,34 @@
+import pytest
+
 from src.nodes.node import Node
 
 
-def test_node_initializes_key_parent_and_children():
+def test_node_initializes_key_and_parent():
     parent = Node(10)
     node = Node(5, parent=parent)
 
     assert node.key == 5
     assert node.parent is parent
-    assert node.left is None
-    assert node.right is None
 
 
-def test_node_child_properties():
+def test_node_defaults_to_no_parent():
+    assert Node(1).parent is None
+
+
+def test_node_parent_can_be_updated_or_cleared():
     parent = Node(10)
-    left = Node(5, parent=parent)
-    right = Node(15, parent=parent)
-    parent.left = left
-    parent.right = right
+    new_parent = Node(20)
+    node = Node(5, parent=parent)
 
-    assert left.is_left_child
-    assert not left.is_right_child
-    assert right.is_right_child
-    assert not right.is_left_child
+    node.parent = new_parent
+    assert node.parent is new_parent
+
+    node.parent = None
+    assert node.parent is None
 
 
-def test_node_string_representation():
-    assert str(Node(7)) == "Node(key=7)"
+def test_node_key_is_read_only():
+    node = Node(7)
+
+    with pytest.raises(AttributeError):
+        node.key = 8
