@@ -1,6 +1,4 @@
-"""
-Class representing a binary splay tree.
-"""
+"""Binary splay tree implementation."""
 
 from __future__ import annotations
 
@@ -13,45 +11,29 @@ from .binary_search_tree import BinarySearchTree
 
 class BinarySplayTree(BinarySearchTree):
     """
-    Class representing a binary splay tree.
+    Binary splay tree using zig, zig-zig and zig-zag rotations.
 
-    After initialization, all keys will be inserted and the access sequence
-    will be processed.
+    After each successful search, the accessed node is splayed
+    to the root. Search and restructuring costs are recorded
+    separately.
 
     Parameters
     ----------
-    node_keys : Iterable[int], default=()
-        The keys to insert into the splay tree.
-    access_seq : Iterable[int], default=()
-        The sequence of keys to access after insertion.
-    insertion_strategy : Literal["fixed", "random"], default="random"
-        The strategy for inserting keys into the splay tree.
+    node_keys : Iterable[int]
+        Distinct node identifiers from 0 to n - 1.
+    access_seq : Iterable[int]
+        Sequence of successful accesses.
+    insertion_strategy : {"fixed", "random"}, default="random"
+        Strategy used to determine the insertion order.
     seed : int | None, default=None
-        The random seed used when insertion strategy is "random".
+        Random seed used for random insertion.
 
     Attributes
     ----------
-    root : BinaryNode | None
-        The root node of the splay tree.
-    total_search_cost : int
-        Cumulative number of nodes visited during all searches.
-    cumulative_search_costs : list[int]
-        Cumulative search costs after each search.
     total_rotations : int
-        Total number of rotations performed during splay operations.
+        Total number of rotations.
     cumulative_rotations : list[int]
-        Cumulative number of rotations after each splay operation.
-
-    Methods
-    -------
-    _search(key)
-        Search for a key and splay the accessed node to the root.
-    _splay(node)
-        Splay a node to the root.
-    _rotate_left(node)
-        Perform a left rotation.
-    _rotate_right(node)
-        Perform a right rotation.
+        Cumulative number of rotations after each access.
     """
 
     def __init__(
@@ -61,12 +43,9 @@ class BinarySplayTree(BinarySearchTree):
         insertion_strategy: Literal["fixed", "random"] = "random",
         seed: int | None = None,
     ) -> None:
-        """
-        Initialize a new splay tree.
-        """
         self.total_rotations: int = 0
         self.cumulative_rotations: list[int] = []
-        
+
         super().__init__(
             node_keys=node_keys,
             access_seq=access_seq,
@@ -75,129 +54,97 @@ class BinarySplayTree(BinarySearchTree):
         )
 
     def _search(self, key: int) -> BinaryNode | None:
-        """
-        Search for a key and splay the accessed node to the root.
+        """Search for a key and splay the accessed node to the root."""
+        node = super()._search(key)
 
-        Parameters
-        ----------
-        key : int
-            The key to search for in the splay tree.
+        if node is not None:
+            self._splay(node)
 
-        Returns
-        -------
-        BinaryNode | None
-            The accessed node if found, otherwise None.
-        """
-        current_node: BinaryNode | None = self.root
-        last_accessed: BinaryNode | None = None
-        cost: int = 0
-
-        while current_node:
-            cost += 1
-            if key == current_node.key:
-                last_accessed = current_node
-                self._splay(current_node)
-                break
-            elif key < current_node.key:
-                if current_node.left:
-                    last_accessed = current_node
-                    current_node = current_node.left
-                else:
-                    self._splay(current_node)
-                    current_node = None
-            else: # key > current_node.key
-                if current_node.right:
-                    last_accessed = current_node
-                    current_node = current_node.right
-                else:
-                    self._splay(current_node)
-                    current_node = None
-
-        self.total_search_cost += cost
-        self.cumulative_search_costs.append(self.total_search_cost)
         self.cumulative_rotations.append(self.total_rotations)
-        return last_accessed
+
+        return node
 
     def _splay(self, node: BinaryNode) -> BinaryNode:
-        """
-        Splay the given node to the root of the splay tree.
+        """Move the given node to the root using splay rotations."""
+        while node.parent is not None:
+            parent = node.parent
+            grandparent = parent.parent
 
-        Parameters
-        ----------
-        node : BinaryNode
-            The node to splay to the root.
-
-        Returns
-        -------
-        BinaryNode
-            The node after being splayed to the root.
-        """
-        while node.parent:
-            if not node.parent.parent:
+            # Zig or zag
+            if grandparent is None:
                 if node.is_left_child:
-                    self._rotate_right(node.parent)
+                    self._rotate_right(parent)
                 else:
-                    self._rotate_left(node.parent)
-            elif node.is_left_child and node.parent.is_left_child:
-                self._rotate_right(node.parent.parent)
-                self._rotate_right(node.parent)
-            elif node.is_right_child and node.parent.is_right_child:
-                self._rotate_left(node.parent.parent)
-                self._rotate_left(node.parent)
-            elif node.is_left_child and node.parent.is_right_child:
-                self._rotate_right(node.parent)
-                self._rotate_left(node.parent)
-            else:  # node.is_right_child and node.parent.is_left_child
-                self._rotate_left(node.parent)
-                self._rotate_right(node.parent)
+                    self._rotate_left(parent)
+
+            # Zig-zig
+            elif node.is_left_child and parent.is_left_child:
+                self._rotate_right(grandparent)
+                self._rotate_right(parent)
+
+            # Zag-zag
+            elif node.is_right_child and parent.is_right_child:
+                self._rotate_left(grandparent)
+                self._rotate_left(parent)
+
+            # Zig-zag
+            elif node.is_left_child and parent.is_right_child:
+                self._rotate_right(parent)
+                self._rotate_left(grandparent)
+
+            # Zag-zig
+            else:
+                self._rotate_left(parent)
+                self._rotate_right(grandparent)
+
         return node
 
     def _rotate_left(self, node: BinaryNode) -> None:
-        """
-        Perform a left rotation on the given node.
+        """Perform a left rotation around the given node."""
+        child = node.right
 
-        Parameters
-        ----------
-        node : BinaryNode
-            The node to rotate left.
-        """
-        self.total_rotations += 1
-
-        right_child = node.right
-        if right_child is None:
+        if child is None:
             return
 
-        node.set_right(right_child.left)
-        right_child.parent = node.parent
-        if not node.parent:
-            self.root = right_child
-        elif node == node.parent.left:
-            node.parent.set_left(right_child)
+        parent = node.parent
+
+        # Transfer the left subtree of the promoted child.
+        node.set_right(child.left)
+
+        # Connect the promoted child to the former parent.
+        if parent is None:
+            self.root = child
+            child.parent = None
+        elif parent.left is node:
+            parent.set_left(child)
         else:
-            node.parent.set_right(right_child)
-        right_child.set_left(node)
+            parent.set_right(child)
+
+        child.set_left(node)
+
+        self.total_rotations += 1
 
     def _rotate_right(self, node: BinaryNode) -> None:
-        """
-        Perform a right rotation on the given node.
+        """Perform a right rotation around the given node."""
+        child = node.left
 
-        Parameters
-        ----------
-        node : BinaryNode
-            The node to rotate right.
-        """
-        self.total_rotations += 1
-
-        left_child = node.left
-        if left_child is None:
+        if child is None:
             return
 
-        node.set_left(left_child.right)
-        left_child.parent = node.parent
-        if not node.parent:
-            self.root = left_child
-        elif node == node.parent.left:
-            node.parent.set_left(left_child)
+        parent = node.parent
+
+        # Transfer the right subtree of the promoted child.
+        node.set_left(child.right)
+
+        # Connect the promoted child to the former parent.
+        if parent is None:
+            self.root = child
+            child.parent = None
+        elif parent.left is node:
+            parent.set_left(child)
         else:
-            node.parent.set_right(left_child)
-        left_child.set_right(node)
+            parent.set_right(child)
+
+        child.set_right(node)
+
+        self.total_rotations += 1

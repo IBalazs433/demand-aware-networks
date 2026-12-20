@@ -1,6 +1,4 @@
-"""
-Class representing a Binary Optimal Search Tree (Optimal BST).
-"""
+"""Optimal static binary search tree implementation."""
 
 from __future__ import annotations
 
@@ -13,36 +11,27 @@ from .binary_search_tree import BinarySearchTree
 
 class BinaryOptimalSearchTree(BinarySearchTree):
     """
-    Class representing a binary optimal search tree (Optimal BST).
+    Optimal static binary search tree for a given access sequence.
 
-    The tree is constructed to minimize the total search cost for the given
-    access sequence. After initialization, all keys will be inserted and the
-    access sequence will be processed.
+    The tree is constructed using dynamic programming to minimize
+    the total number of nodes visited during successful searches.
 
     Parameters
     ----------
     node_keys : Iterable[int]
-        The keys to insert into the Optimal BST.
+        Distinct node identifiers from 0 to n - 1.
     access_seq : Iterable[int]
-        The sequence of keys to access after insertion.
+        Sequence of successful accesses.
 
     Attributes
     ----------
-    root : BinaryNode | None
-        The root node of the Optimal BST.
-    total_search_cost : int
-        Cumulative number of nodes visited during all searches.
-    cumulative_search_costs : list[int]
-        Cumulative search costs after each search.
     frequencies : Counter[int]
-        The frequencies of each key in the access sequence.
+        Number of accesses to each key.
 
-    Methods
-    -------
-    _optimal_bst_dp(frequencies)
-        Compute the minimum costs and root indices for each key interval.
-    _insertion_order(node_keys, roots, start, end)
-        Compute the preorder insertion order for the Optimal BST.
+    Notes
+    -----
+    The dynamic programming algorithm requires O(n^3) time
+    and O(n^2) space.
     """
 
     def __init__(
@@ -50,110 +39,121 @@ class BinaryOptimalSearchTree(BinarySearchTree):
         node_keys: Iterable[int],
         access_seq: Iterable[int],
     ) -> None:
-        """
-        Initialize the Optimal Binary Search Tree.
-        """
-        node_keys_list: list[int] = sorted(list(node_keys))
-        access_seq_list: list[int] = list(access_seq)
+        keys = sorted(node_keys)
+        accesses = list(access_seq)
 
-        self.frequencies: Counter[int] = Counter(access_seq_list)
-        frequencies: list[int] = [
-            self.frequencies[key] for key in node_keys_list
+        self.frequencies: Counter[int] = Counter(accesses)
+
+        frequencies = [
+            self.frequencies[key] for key in keys
         ]
 
-        roots: list[list[int]] = self._optimal_bst_dp(frequencies)
-        insertion_order: list[int] = self._insertion_order(
-            node_keys_list,
+        roots = self._optimal_bst_dp(frequencies)
+
+        insertion_order = self._insertion_order(
+            keys,
             roots,
             0,
-            len(node_keys_list) - 1,
+            len(keys) - 1,
         )
 
         super().__init__(
-            insertion_order,
-            access_seq_list,
+            node_keys=insertion_order,
+            access_seq=accesses,
             insertion_strategy="fixed",
         )
 
     @staticmethod
-    def _optimal_bst_dp(frequencies: list[int]) -> list[list[int]]:
+    def _optimal_bst_dp(
+        frequencies: list[int],
+    ) -> list[list[int]]:
         """
-        Compute the minimum costs and root indices for every key interval using dynamic programming.
+        Compute the optimal root of every nonempty key interval.
 
         Parameters
         ----------
-        frequencies : list of int
-            The frequencies of each key in the access sequence.
+        frequencies : list[int]
+            Access frequencies in increasing key order.
 
         Returns
         -------
-        roots : list of list of int
-            The root indices for each key interval.
+        list[list[int]]
+            Matrix of optimal root indices.
         """
-        # Compute prefix sums of frequencies for efficient interval weight calculation.
-        size = len(frequencies)
-        prefix_sums = [0] * (size + 1)
-        for index, frequency in enumerate(frequencies):
-            prefix_sums[index + 1] = prefix_sums[index] + frequency
+        n = len(frequencies)
 
-        # Initialize the cost and root matrices for dynamic programming.
-        costs = [[0] * size for _ in range(size)]
-        roots = [[0] * size for _ in range(size)]
+        # Prefix sums for constant-time interval weights.
+        prefix_sums = [0] * (n + 1)
 
-        # Fill the cost and root matrices using dynamic programming.
-        # Consider all possible roots for the current interval and choose the one with the minimum cost.
-        for interval_size in range(1, size + 1):
-            for start in range(size - interval_size + 1):
-                end = start + interval_size - 1
-                interval_weight = prefix_sums[end + 1] - prefix_sums[start]
+        for i, frequency in enumerate(frequencies):
+            prefix_sums[i + 1] = prefix_sums[i] + frequency
+
+        costs = [[0] * n for _ in range(n)]
+        roots = [[0] * n for _ in range(n)]
+
+        # Process intervals in increasing order of length.
+        for length in range(1, n + 1):
+            for i in range(n - length + 1):
+                j = i + length - 1
+
+                weight = prefix_sums[j + 1] - prefix_sums[i]
                 best_cost = inf
 
-                for root in range(start, end + 1):
-                    left_cost = costs[start][root - 1] if root > start else 0
-                    right_cost = costs[root + 1][end] if root < end else 0
-                    cost = left_cost + right_cost + interval_weight
+                # Consider every possible root of [i, j].
+                for r in range(i, j + 1):
+                    left_cost = costs[i][r - 1] if r > i else 0
+                    right_cost = costs[r + 1][j] if r < j else 0
+
+                    cost = left_cost + right_cost + weight
 
                     if cost < best_cost:
                         best_cost = cost
-                        roots[start][end] = root
+                        roots[i][j] = r
 
-                costs[start][end] = best_cost
+                costs[i][j] = best_cost
 
         return roots
 
-    @classmethod
+    @staticmethod
     def _insertion_order(
-        cls,
         node_keys: list[int],
         roots: list[list[int]],
         start: int,
         end: int,
     ) -> list[int]:
         """
-        Compute the insertion order for the Optimal BST based on the root indices.
+        Reconstruct the optimal tree using preorder traversal.
 
         Parameters
         ----------
         node_keys : list[int]
-            The keys to be inserted into the Optimal BST.
+            Sorted node identifiers.
         roots : list[list[int]]
-            The root indices for each key interval.
+            Matrix of optimal root indices.
         start : int
-            The starting index of the current key interval.
+            First index of the interval.
         end : int
-            The ending index of the current key interval.
+            Last index of the interval.
 
         Returns
         -------
-        insertion_order : list[int]
-            The order in which keys should be inserted to form the Optimal BST.
+        list[int]
+            Preorder insertion sequence.
         """
-        if start > end:
-            return []
+        insertion_order: list[int] = []
+        stack = [(start, end)]
 
-        root = roots[start][end]
-        return (
-            [node_keys[root]]
-            + cls._insertion_order(node_keys, roots, start, root - 1)
-            + cls._insertion_order(node_keys, roots, root + 1, end)
-        )
+        while stack:
+            i, j = stack.pop()
+
+            if i > j:
+                continue
+
+            r = roots[i][j]
+            insertion_order.append(node_keys[r])
+
+            # Push the right interval first to process the left one.
+            stack.append((r + 1, j))
+            stack.append((i, r - 1))
+
+        return insertion_order
