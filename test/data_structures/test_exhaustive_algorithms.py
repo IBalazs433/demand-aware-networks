@@ -7,28 +7,16 @@ import pytest
 
 from src.data_structures import BinarySearchTree
 from src.data_structures import BinaryOptimalSearchTree
-from src.data_structures.optimal_ternary_tree import OptimalTernaryTree
 from src.data_structures import BinarySplayTree
-from src.data_structures.ternary_splay_tree import TernarySplayTree
-from src.data_structures.ternary_tree import TernaryTree
-from src.distributed_networks.distributed_splay_network import DistributedSplayNetwork
-from src.distributed_networks.distributed_ternary_splay_network import (
-    DistributedTernarySplayNetwork,
-)
+from src.distributed_networks.distributed_splay_network import DistributedBinarySplayTreeNetwork
 from src.networks import BinaryTreeNetwork
 from src.networks import BinaryOptimalTreeNetwork
-from src.networks.optimal_ternary_network import OptimalTernaryTreeNetwork
 from src.networks import BinarySplayTreeNetwork
-from src.networks.ternary_network import TernaryTreeNetwork
-from src.networks.ternary_splay_network import TernarySplayNetwork
 from test.helpers import (
     assert_bst_invariants,
-    assert_ternary_invariants,
     assert_splay_network_counters,
     bst_depths,
     bst_nodes,
-    ternary_depths,
-    ternary_nodes,
 )
 
 
@@ -129,13 +117,11 @@ def tree_distance(root, sender, receiver, nodes):
 @pytest.mark.parametrize(("n", "max_length"), [(3, 5), (4, 4), (5, 3), (6, 2)])
 def test_exhaustive_access_sequences(n, max_length):
     keys = list(range(1, n + 1))
-    metrics = {arity: shape_metrics(n, arity) for arity in (2, 3)}
+    metrics = {arity: shape_metrics(n, arity) for arity in (2,)}
     for accesses in sequences(keys, max_length):
         binary = BinaryOptimalSearchTree(keys, accesses)
-        ternary = OptimalTernaryTree(keys, accesses)
         for tree, arity, invariant, depths in (
             (binary, 2, assert_bst_invariants, bst_depths),
-            (ternary, 3, assert_ternary_invariants, ternary_depths),
         ):
             expected = min(
                 sum(depth[key] for key in accesses)
@@ -146,13 +132,9 @@ def test_exhaustive_access_sequences(n, max_length):
             assert tree.cumulative_search_costs == list(
                 accumulate(depths(tree.root)[key] for key in accesses)
             )
-        assert ternary.total_search_cost <= binary.total_search_cost
-
         for cls, invariant, depth_fn in (
             (BinarySearchTree, assert_bst_invariants, bst_depths),
             (BinarySplayTree, assert_bst_invariants, bst_depths),
-            (TernaryTree, assert_ternary_invariants, ternary_depths),
-            (TernarySplayTree, assert_ternary_invariants, ternary_depths),
         ):
             tree = cls(keys, insertion_strategy="random", seed=0)
             total = 0
@@ -161,11 +143,11 @@ def test_exhaustive_access_sequences(n, max_length):
                 assert tree._search(key).key == key
                 assert tree.total_search_cost == total
                 invariant(tree, keys)
-                if cls in (BinarySplayTree, TernarySplayTree):
+                if cls is BinarySplayTree:
                     assert tree.root.key == key
             check_costs(tree.cumulative_search_costs, total, len(accesses))
-            if cls in (BinarySearchTree, TernaryTree):
-                optimal = binary if cls is BinarySearchTree else ternary
+            if cls is BinarySearchTree:
+                optimal = binary
                 assert optimal.total_search_cost <= total
 
 
@@ -173,13 +155,11 @@ def test_exhaustive_access_sequences(n, max_length):
 def test_exhaustive_static_network_optimality(n, max_length):
     keys = list(range(n))
     requests = [(a, b) for a, b in product(keys, repeat=2) if a != b]
-    metrics = {arity: shape_metrics(n, arity) for arity in (2, 3)}
+    metrics = {arity: shape_metrics(n, arity) for arity in (2,)}
     for workload in sequences(requests, max_length):
         binary = BinaryOptimalTreeNetwork(keys, workload)
-        ternary = OptimalTernaryTreeNetwork(keys, workload)
         for network, arity, invariant, nodes in (
             (binary, 2, assert_bst_invariants, bst_nodes),
-            (ternary, 3, assert_ternary_invariants, ternary_nodes),
         ):
             expected = min(
                 sum(distances[sender + 1, receiver + 1] for sender, receiver in workload)
@@ -198,11 +178,8 @@ def test_exhaustive_static_network_optimality(n, max_length):
                     for sender, receiver in workload
                 )
             )
-        assert ternary.total_communication_cost <= binary.total_communication_cost
-
         for cls, optimal in (
             (BinaryTreeNetwork, binary),
-            (TernaryTreeNetwork, ternary),
         ):
             network = cls(keys, workload, insertion_strategy="random", seed=0)
             assert optimal.total_communication_cost <= network.total_communication_cost
@@ -214,9 +191,7 @@ def test_exhaustive_static_network_optimality(n, max_length):
     ("cls", "invariant", "nodes"),
     [
         (BinarySplayTreeNetwork, assert_bst_invariants, bst_nodes),
-        (TernarySplayNetwork, assert_ternary_invariants, ternary_nodes),
-        (DistributedSplayNetwork, assert_bst_invariants, bst_nodes),
-        (DistributedTernarySplayNetwork, assert_ternary_invariants, ternary_nodes),
+        (DistributedBinarySplayTreeNetwork, assert_bst_invariants, bst_nodes),
     ],
 )
 def test_exhaustive_adaptive_and_distributed_requests(n, max_length, seed, cls, invariant, nodes):
@@ -244,7 +219,7 @@ def test_exhaustive_adaptive_and_distributed_requests(n, max_length, seed, cls, 
                 )
             )
             assert sum(network.progressed_requests_per_round) >= served
-            if cls is DistributedSplayNetwork:
+            if cls is DistributedBinarySplayTreeNetwork:
                 for node in nodes(network.root):
                     subtree_keys = [child.key for child in nodes(node)]
                     assert node.smallest == min(subtree_keys)
@@ -285,8 +260,7 @@ def test_static_optimum_does_not_bound_an_adaptive_tree():
 @pytest.mark.parametrize(
     "cls,invariant",
     [
-        (DistributedSplayNetwork, assert_bst_invariants),
-        (DistributedTernarySplayNetwork, assert_ternary_invariants),
+        (DistributedBinarySplayTreeNetwork, assert_bst_invariants),
     ],
 )
 def test_exhaustive_distributed_sequential_arrivals(cls, invariant):

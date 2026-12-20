@@ -15,9 +15,8 @@ generate_workload = comparisons.generate_workload
 moving_average = comparisons.moving_average
 run_comparisons = comparisons.run_comparisons
 from src.data_structures import KArySearchTree
-from src.distributed_networks.distributed_kary_splay_network import DistributedKarySplayNetwork
-from src.distributed_networks.distributed_splay_network import DistributedSplayNetwork
-from src.distributed_networks.distributed_ternary_splay_network import DistributedTernarySplayNetwork
+from src.distributed_networks.distributed_kary_splay_network import DistributedKArySplayTreeNetwork
+from src.distributed_networks.distributed_splay_network import DistributedBinarySplayTreeNetwork
 from src.networks import KAryTreeNetwork
 
 
@@ -80,13 +79,11 @@ def test_activity_plots_include_four_correct_rolling_series(tmp_path, monkeypatc
         requests = [tuple(pair) for pair in pairs]
         keys = range(1, 6)
         networks = {
-            "DiSplayNet": DistributedSplayNetwork(
+            "DiSplayNet": DistributedBinarySplayTreeNetwork(
                 keys, requests, insertion_strategy="random", seed=1),
-            "Ternary DiSplayNet": DistributedTernarySplayNetwork(
-                keys, requests, seed=1),
-            "K-ary DiSplayNet (k=5)": DistributedKarySplayNetwork(
+            "K-ary DiSplayNet (k=5)": DistributedKArySplayTreeNetwork(
                 keys, requests, k=5, seed=1),
-            "K-ary DiSplayNet (k=10)": DistributedKarySplayNetwork(
+            "K-ary DiSplayNet (k=10)": DistributedKArySplayTreeNetwork(
                 keys, requests, k=10, seed=1),
         }
         for prefix, attribute in (
@@ -94,7 +91,7 @@ def test_activity_plots_include_four_correct_rolling_series(tmp_path, monkeypatc
             ("progressed_requests", "progressed_requests_per_round"),
         ):
             series = plotted[f"displaynet_{prefix}_{name}.png"]
-            assert len(series) == 4
+            assert len(series) == 3
             for label, network in networks.items():
                 values = series[f"{label} ({network.rounds} rounds)"]
                 np.testing.assert_allclose(values, moving_average(getattr(network, attribute), 3))

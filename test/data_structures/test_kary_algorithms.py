@@ -9,19 +9,12 @@ import pytest
 from src.data_structures import KArySearchTree
 from src.data_structures import KArySplayTree
 from src.data_structures import KAryOptimalSearchTree
-from src.data_structures.optimal_ternary_tree import OptimalTernaryTree
-from src.data_structures.ternary_splay_tree import TernarySplayTree
 from src.distributed_networks.distributed_kary_splay_network import (
-    DistributedKarySplayNetwork,
-)
-from src.distributed_networks.distributed_ternary_splay_network import (
-    DistributedTernarySplayNetwork,
+    DistributedKArySplayTreeNetwork,
 )
 from src.networks import KAryTreeNetwork
 from src.networks import KArySplayTreeNetwork
 from src.networks import OptimalKAryTreeNetwork
-from src.networks.optimal_ternary_network import OptimalTernaryTreeNetwork
-from src.networks.ternary_splay_network import TernarySplayNetwork
 from test.helpers import assert_splay_network_counters
 
 
@@ -148,11 +141,6 @@ def test_exhaustive_static_tree_optimality(k, n):
         assert tree.dp_cost[0][-1][1] == tree.total_search_cost == min(
             sum(depth[key] for key in access) for depth, _ in all_metrics
         )
-        if k == 3:
-            assert (
-                tree.total_search_cost
-                == OptimalTernaryTree(keys, access).total_search_cost
-            )
 
 
 @pytest.mark.parametrize("k", [2, 3, 4, 5])
@@ -168,10 +156,6 @@ def test_exhaustive_static_network_optimality(k, n):
             sum(dist[sender + 1, receiver + 1] for sender, receiver in requests)
             for _, dist in all_metrics
         )
-        if k == 3:
-            assert network.total_communication_cost == OptimalTernaryTreeNetwork(
-                keys, requests
-            ).total_communication_cost
 
 
 @pytest.mark.parametrize("k", [2, 3, 4, 5, 7])
@@ -211,7 +195,7 @@ def test_random_requests_preserve_invariants(k, seed):
         check_tree(network, keys, k)
 
     assert_splay_network_counters(network, len(requests))
-    distributed = DistributedKarySplayNetwork(keys, requests, k=k, seed=seed)
+    distributed = DistributedKArySplayTreeNetwork(keys, requests, k=k, seed=seed)
     nodes = check_tree(distributed, keys, k)
     assert distributed.total_communication_cost == distributed.total_rotations + sum(
         a != b for a, b in requests
@@ -291,14 +275,14 @@ def test_kary_search_tree_rejects_invalid_arity():
 
 @pytest.mark.parametrize("k", [2, 3, 4, 5])
 @pytest.mark.parametrize("n,length", [(3, 3), (4, 2)])
-@pytest.mark.parametrize("network_class", [KArySplayTreeNetwork, DistributedKarySplayNetwork])
+@pytest.mark.parametrize("network_class", [KArySplayTreeNetwork, DistributedKArySplayTreeNetwork])
 def test_exhaustive_adaptive_and_distributed_requests(k, n, length, network_class):
     keys = list(range(n))
     pairs = [(a, b) for a, b in product(keys, repeat=2) if a != b]
     for requests in product(pairs, repeat=length):
         network = network_class(keys, requests, k=k, seed=0)
         check_tree(network, keys, k)
-        if isinstance(network, DistributedKarySplayNetwork):
+        if isinstance(network, DistributedKArySplayTreeNetwork):
             assert network.total_communication_cost - network.total_rotations == length
         else:
             assert_splay_network_counters(network, length)
@@ -307,7 +291,7 @@ def test_exhaustive_adaptive_and_distributed_requests(k, n, length, network_clas
             network.cumulative_communication_costs
         )
         assert network.cumulative_communication_costs[-1] == network.total_communication_cost
-        if isinstance(network, DistributedKarySplayNetwork):
+        if isinstance(network, DistributedKArySplayTreeNetwork):
             assert len(network.active_requests_per_round) == network.rounds
             assert len(network.progressed_requests_per_round) == network.rounds
             assert all(
@@ -323,7 +307,7 @@ def test_exhaustive_adaptive_and_distributed_requests(k, n, length, network_clas
 def test_distributed_requests_arrive_in_order(k):
     keys = list(range(9))
     requests = [(0, 8), (2, 6), (1, 3)]
-    network = DistributedKarySplayNetwork(keys, requests, k=k, seed=1)
+    network = DistributedKArySplayTreeNetwork(keys, requests, k=k, seed=1)
     assert network.active_requests_per_round[0] == 1
     assert network.total_communication_cost == network.total_rotations + len(requests)
     check_tree(network, keys, k)
@@ -334,7 +318,7 @@ def test_exhaustive_indexed_requests(k):
     keys = [0, 1, 2]
     pairs = [(a, b) for a, b in product(keys, repeat=2) if a != b]
     for requests in product(pairs, repeat=2):
-        network = DistributedKarySplayNetwork(
+        network = DistributedKArySplayTreeNetwork(
             keys, requests, k=k, seed=0
         )
         check_tree(network, keys, k)
@@ -358,49 +342,3 @@ def shape(node):
     return node.key, tuple(node.routing_keys), tuple(shape(c) for c in node.children)
 
 
-@pytest.mark.parametrize("seed", range(8))
-def test_three_ary_splay_matches_ternary_from_same_fixed_tree(seed):
-    rng = random.Random(seed)
-    keys = list(range(1, 16))
-    accesses = [rng.choice(keys) for _ in range(50)]
-    fixed = OptimalTernaryTree(keys, accesses)
-    options = dict(
-        insertion_strategy="fixed", tree_choice=fixed.tree_choice,
-        split_choice=fixed.split_choice,
-    )
-    generic_tree = KArySplayTree(keys, accesses, k=3, **options)
-    ternary_tree = TernarySplayTree(keys, accesses, **options)
-    assert generic_tree.cumulative_search_costs == ternary_tree.cumulative_search_costs
-    assert generic_tree.total_rotations == ternary_tree.total_rotations
-    assert shape(generic_tree.root) == shape(ternary_tree.root)
-
-
-@pytest.mark.parametrize("seed", range(8))
-def test_three_ary_splay_network_matches_ternary_from_same_fixed_tree(seed):
-    rng = random.Random(seed)
-    keys = list(range(15))
-    accesses = [rng.choice(keys) for _ in range(50)]
-    requests = [tuple(rng.sample(keys, 2)) for _ in range(40)]
-    fixed = OptimalTernaryTree(keys, accesses)
-    options = dict(
-        insertion_strategy="fixed", tree_choice=fixed.tree_choice,
-        split_choice=fixed.split_choice,
-    )
-    generic_net = KArySplayTreeNetwork(keys, requests, k=3, **options)
-    ternary_net = TernarySplayNetwork(keys, requests, **options)
-    assert generic_net.cumulative_communication_costs == ternary_net.cumulative_communication_costs
-    assert generic_net.total_rotations == ternary_net.total_rotations
-    assert shape(generic_net.root) == shape(ternary_net.root)
-
-    generic_distributed = DistributedKarySplayNetwork(keys, requests, k=3, **options)
-    ternary_distributed = DistributedTernarySplayNetwork(keys, requests, **options)
-    assert generic_distributed.cumulative_communication_costs == (
-        ternary_distributed.cumulative_communication_costs
-    )
-    assert generic_distributed.active_requests_per_round == (
-        ternary_distributed.active_requests_per_round
-    )
-    assert generic_distributed.progressed_requests_per_round == (
-        ternary_distributed.progressed_requests_per_round
-    )
-    assert shape(generic_distributed.root) == shape(ternary_distributed.root)

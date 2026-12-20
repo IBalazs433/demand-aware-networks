@@ -6,11 +6,8 @@ from src.distributed_networks.distributed_kary_splay_network import (
     DistributedKArySplayTreeNetwork,
 )
 from src.distributed_networks.distributed_splay_network import DistributedBinarySplayTreeNetwork
-from src.distributed_networks.distributed_ternary_splay_network import (
-    DistributedTernarySplayNetwork,
-)
 from src.nodes import NodeState
-from test.helpers import assert_bst_invariants, assert_ternary_invariants
+from test.helpers import assert_bst_invariants
 
 
 BALANCED_KEYS = (7, 3, 11, 1, 5, 9, 13, 0, 2, 4, 6, 8, 10, 12, 14)
@@ -159,7 +156,6 @@ def test_disjoint_requests_both_step_in_the_second_round():
     ("network_class", "kwargs"),
     [
         (DistributedBinarySplayTreeNetwork, {}),
-        (DistributedTernarySplayNetwork, {}),
         (DistributedKArySplayTreeNetwork, {"k": 4}),
     ],
 )
@@ -179,7 +175,6 @@ def test_valid_requests_keep_their_sequence_positions(network_class, kwargs):
     ("network_class", "kwargs", "pair"),
     [
         (DistributedBinarySplayTreeNetwork, {}, (0, 4)),
-        (DistributedTernarySplayNetwork, {}, (0, 3)),
         (DistributedKArySplayTreeNetwork, {"k": 4}, (0, 3)),
     ],
 )
@@ -198,7 +193,6 @@ def test_new_request_arrives_while_earlier_request_is_active(
     ("network_class", "kwargs"),
     [
         (DistributedBinarySplayTreeNetwork, {}),
-        (DistributedTernarySplayNetwork, {}),
         (DistributedKArySplayTreeNetwork, {"k": 2}),
         (DistributedKArySplayTreeNetwork, {"k": 3}),
         (DistributedKArySplayTreeNetwork, {"k": 5}),
@@ -233,7 +227,6 @@ def test_clusters_are_disjoint_and_cover_changed_child_links(network_class, kwar
     ("network_class", "kwargs"),
     [
         (DistributedBinarySplayTreeNetwork, {}),
-        (DistributedTernarySplayNetwork, {}),
         (DistributedKArySplayTreeNetwork, {"k": 4}),
     ],
 )
@@ -254,7 +247,6 @@ def test_duplicate_adjacent_requests_do_not_communicate_in_the_same_round(
     ("network_class", "kwargs"),
     [
         (DistributedBinarySplayTreeNetwork, {}),
-        (DistributedTernarySplayNetwork, {}),
         (DistributedKArySplayTreeNetwork, {"k": 2}),
         (DistributedKArySplayTreeNetwork, {"k": 3}),
         (DistributedKArySplayTreeNetwork, {"k": 5}),
@@ -270,8 +262,6 @@ def test_exhaustive_small_concurrent_requests(network_class, kwargs):
         )
         if network_class is DistributedBinarySplayTreeNetwork:
             assert_bst_invariants(network, keys)
-        elif network_class is DistributedTernarySplayNetwork:
-            assert_ternary_invariants(network, keys)
         nodes = topology(network.root)
         assert {node.key for node in nodes} == set(keys)
         assert all(

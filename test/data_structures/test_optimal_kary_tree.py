@@ -1,7 +1,6 @@
 import pytest
 
 from src.data_structures import KAryOptimalSearchTree
-from src.data_structures.optimal_ternary_tree import OptimalTernaryTree
 
 
 @pytest.mark.parametrize("k", [2, 3, 4, 5])
@@ -38,9 +37,3 @@ def test_optimal_kary_tree_handles_empty_keys():
     assert tree.tree_choice == []
     assert tree.split_choice == []
 
-
-@pytest.mark.parametrize("frequencies", [[0, 0, 0], [1, 5, 2, 4], [6]])
-def test_ternary_dp_agrees_with_existing_implementation(frequencies):
-    assert KAryOptimalSearchTree._optimal_kary_tree_dp(frequencies, 3) == (
-        OptimalTernaryTree._optimal_tree_dp(frequencies)
-    )

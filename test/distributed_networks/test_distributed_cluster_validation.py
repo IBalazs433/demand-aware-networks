@@ -5,9 +5,6 @@ from itertools import combinations, product
 import pytest
 
 from src.distributed_networks.distributed_splay_network import DistributedBinarySplayTreeNetwork
-from src.distributed_networks.distributed_ternary_splay_network import (
-    DistributedTernarySplayNetwork,
-)
 from src.distributed_networks.distributed_kary_splay_network import (
     DistributedKArySplayTreeNetwork,
 )
@@ -146,7 +143,6 @@ def test_disjoint_binary_steps_commute_for_all_seven_node_bst_shapes():
 @pytest.mark.parametrize(
     ("network_class", "kwargs"),
     [
-        (DistributedTernarySplayNetwork, {}),
         (DistributedKArySplayTreeNetwork, {"k": 2}),
         (DistributedKArySplayTreeNetwork, {"k": 3}),
         (DistributedKArySplayTreeNetwork, {"k": 5}),

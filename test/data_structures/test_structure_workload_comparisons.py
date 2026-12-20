@@ -7,14 +7,11 @@ from src.data_structures import KArySplayTree
 from src.data_structures import KArySearchTree
 from src.data_structures import BinaryOptimalSearchTree
 from src.data_structures import KAryOptimalSearchTree
-from src.data_structures.optimal_ternary_tree import OptimalTernaryTree
 from src.data_structures import BinarySplayTree
-from src.data_structures.ternary_splay_tree import TernarySplayTree
-from src.data_structures.ternary_tree import TernaryTree
 from src.workloads.hot_set import generate_hot_set_workload
 from src.workloads.temporal import generate_temporal_workload
 from src.workloads.uniform import generate_uniform_workload
-from test.helpers import assert_bst_invariants, assert_ternary_invariants
+from test.helpers import assert_bst_invariants
 from test.data_structures.test_kary_algorithms import check_tree
 
 
@@ -39,14 +36,11 @@ def test_static_optima_and_random_trees(name, input_seed):
     keys = list(range(1, 11))
     accesses = workload(name, input_seed)
     binary = BinaryOptimalSearchTree(keys, accesses)
-    ternary = OptimalTernaryTree(keys, accesses)
     kary = {k: KAryOptimalSearchTree(keys, accesses, k=k) for k in (2, 3, 5)}
-
-    assert ternary.total_search_cost == kary[3].total_search_cost
+    
     assert kary[5].total_search_cost <= kary[3].total_search_cost
     assert kary[3].total_search_cost <= kary[2].total_search_cost
     assert_bst_invariants(binary, keys)
-    assert_ternary_invariants(ternary, keys)
     for k, tree in kary.items():
         check_tree(tree, keys, k)
         assert tree.total_search_cost == tree.dp_cost[0][-1][1]
@@ -57,10 +51,6 @@ def test_static_optima_and_random_trees(name, input_seed):
         )
         assert_bst_invariants(baseline, keys)
         assert binary.total_search_cost <= baseline.total_search_cost
-
-        baseline = TernaryTree(keys, accesses, seed=seed)
-        assert_ternary_invariants(baseline, keys)
-        assert ternary.total_search_cost <= baseline.total_search_cost
 
         for k, optimal in kary.items():
             baseline = KArySearchTree(keys, accesses, k=k, seed=seed)
@@ -75,14 +65,11 @@ def test_adaptive_workloads_preserve_search_and_rotation_histories(name, seed):
     accesses = workload(name, seed)
     trees = [
         (BinarySplayTree(keys, accesses, seed=seed), None),
-        (TernarySplayTree(keys, accesses, seed=seed), 3),
         *[(KArySplayTree(keys, accesses, k=k, seed=seed), k) for k in (2, 3, 5)],
     ]
     for tree, k in trees:
         if k is None:
             assert_bst_invariants(tree, keys)
-        elif isinstance(tree, TernarySplayTree):
-            assert_ternary_invariants(tree, keys)
         else:
             check_tree(tree, keys, k)
         assert tree.root.key == accesses[-1]

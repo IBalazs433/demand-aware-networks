@@ -6,15 +6,10 @@ import pytest
 
 from src.data_structures import BinarySearchTree
 from src.data_structures import BinaryOptimalSearchTree
-from src.data_structures.optimal_ternary_tree import OptimalTernaryTree
 from src.data_structures import BinarySplayTree
-from src.data_structures.ternary_splay_tree import TernarySplayTree
-from src.data_structures.ternary_tree import TernaryTree
 from test.helpers import (
     assert_bst_invariants,
-    assert_ternary_invariants,
     bst_depths,
-    ternary_depths,
 )
 
 
@@ -22,9 +17,6 @@ STRUCTURES = (
     "bst",
     "splay",
     "optimal_bst",
-    "ternary",
-    "ternary_splay",
-    "optimal_ternary",
 )
 
 
@@ -37,16 +29,6 @@ def build_tree(structure, keys, access_seq=(), seed=0):
         return BinarySplayTree(keys, access_seq, insertion_strategy="random", seed=seed)
     if structure == "optimal_bst":
         return BinaryOptimalSearchTree(keys, access_seq)
-    if structure == "ternary":
-        return TernaryTree(
-            keys, access_seq, insertion_strategy="random", seed=seed
-        )
-    if structure == "ternary_splay":
-        return TernarySplayTree(
-            keys, access_seq, insertion_strategy="random", seed=seed
-        )
-    if structure == "optimal_ternary":
-        return OptimalTernaryTree(keys, access_seq)
     raise AssertionError(f"Unknown structure: {structure}")
 
 
@@ -74,24 +56,16 @@ def workload_sequences(num_keys):
 
 
 def assert_structure_invariants(tree, structure, keys):
-    if structure in ("bst", "splay", "optimal_bst"):
-        assert_bst_invariants(tree, keys)
-    else:
-        assert_ternary_invariants(tree, keys)
+    assert_bst_invariants(tree, keys)
 
 
 def tree_shape(root, structure):
     if root is None:
         return None
-    if structure in ("bst", "splay", "optimal_bst"):
-        return (
-            root.key,
-            tree_shape(root.left, structure),
-            tree_shape(root.right, structure),
-        )
     return (
         root.key,
-        tuple(tree_shape(child, structure) for child in root.children),
+        tree_shape(root.left, structure),
+        tree_shape(root.right, structure),
     )
 
 
@@ -120,12 +94,8 @@ def test_full_key_workloads_preserve_invariants_and_report_exact_costs(
     assert len(tree.cumulative_search_costs) == len(access_seq)
     assert tree.cumulative_search_costs[-1] == tree.total_search_cost
 
-    if structure in ("optimal_bst", "optimal_ternary"):
-        depths = (
-            bst_depths(tree.root)
-            if structure == "optimal_bst"
-            else ternary_depths(tree.root)
-        )
+    if structure == "optimal_bst":
+        depths = bst_depths(tree.root)
         expected_costs = []
         total = 0
         for key in access_seq:
@@ -139,11 +109,7 @@ def test_full_key_workloads_preserve_invariants_and_report_exact_costs(
     replay = build_tree(structure, keys, seed=13)
     replay_costs = []
     for key in access_seq:
-        depths = (
-            bst_depths(replay.root)
-            if structure in ("bst", "splay")
-            else ternary_depths(replay.root)
-        )
+        depths = bst_depths(replay.root)
         previous_cost = replay.total_search_cost
 
         found = replay._search(key)
@@ -153,7 +119,7 @@ def test_full_key_workloads_preserve_invariants_and_report_exact_costs(
         replay_costs.append(replay.total_search_cost)
         assert_structure_invariants(replay, structure, keys)
 
-        if structure in ("splay", "ternary_splay"):
+        if structure == "splay":
             assert replay.root.key == key
             assert replay.root.parent is None
 
