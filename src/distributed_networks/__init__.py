@@ -1,9 +1,11 @@
 """
-Distributed networks module.
-
-This module contains various distributed network structures used in the project.
+Public distributed network classes for the package.
 """
 
-from .distributed_splay_network import DistributedSplayNetwork
-from .distributed_ternary_splay_network import DistributedTernarySplayNetwork
-from .distributed_kary_splay_network import DistributedKarySplayNetwork
+from .distributed_splay_network import DistributedBinarySplayTreeNetwork
+from .distributed_kary_splay_network import DistributedKArySplayTreeNetwork
+
+__all__ = [
+    "DistributedBinarySplayTreeNetwork",
+    "DistributedKArySplayTreeNetwork",
+]

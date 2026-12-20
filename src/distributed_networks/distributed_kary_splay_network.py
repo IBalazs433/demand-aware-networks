@@ -1,38 +1,76 @@
-"""Distributed concurrent k-ary self-adjusting networks."""
+"""
+Class for a distributed concurrent k-ary self-adjusting network.
+"""
 
-from src.data_structures.kary_splay_tree import KarySplayTree
+from __future__ import annotations
+
+from collections.abc import Iterable
+from typing import Literal
+
+from src.data_structures import KArySplayTree, SplitChoice, TreeChoices
 from src.distributed_networks.distributed_network import DistributedNetworkMixin
-from src.nodes.distributed_kary_node import DistributedKaryNode
+from src.nodes import DistributedKAryNode
 
 
-class DistributedKarySplayNetwork(DistributedNetworkMixin, KarySplayTree):
+class DistributedKArySplayTreeNetwork(DistributedNetworkMixin, KArySplayTree):
     """
-    Process concurrent requests in rounds using the shared DiSplayNet scheduler.
+    Class for a distributed concurrent k-ary self-adjusting network.
 
-    One request arrives per round in sequence order. Request work is one
-    communication plus one rotation unit per semi-splay or two per full
-    splay. The ``rounds`` attribute is the makespan.
+    Parameters
+    ----------
+    node_keys : Iterable[int], default=()
+        The keys to insert into the network.
+    request_seq : Iterable[tuple[int, int]], default=()
+        Requests represented as sender and receiver key pairs.
+    k : int, default=3
+        The maximum number of children per node.
+    insertion_strategy : Literal["fixed", "random"], default="random"
+        The strategy for constructing the initial network.
+    seed : int | None, default=None
+        The random seed used when insertion_strategy is "random".
+    tree_choice : TreeChoices | None, default=None
+        Dynamic-programming choices for fixed construction.
+    split_choice : SplitChoice | None, default=None
+        Dynamic-programming split choices for fixed construction.
 
     Attributes
     ----------
-    request_seq : list
-        The sequence of requests to be processed.
+    request_seq : list[tuple[int, int]]
+        The sequence of requests to process.
     rounds : int
-        The makespan of the request processing.
-    node_class : type
-        The class used for the nodes in the network.
+        The number of rounds needed to serve all requests.
+    node_class : type[DistributedKAryNode]
+        The class used for network nodes.
+
+    Methods
+    -------
+    _search_child(node, key)
+        Return the child used to reach a key.
+    _subtree_contains(node, key)
+        Return whether routing reaches a key in the subtree.
+    _step(node, other, lca)
+        Perform one distributed k-ary splay step.
     """
 
-    node_class = DistributedKaryNode
+    node_class: type[DistributedKAryNode] = DistributedKAryNode
 
     def __init__(
-        self, node_keys=(), request_seq=(), k=3,
-        insertion_strategy="random", seed=None, tree_choice=None, split_choice=None,
-    ):
+        self,
+        node_keys: Iterable[int] = (),
+        request_seq: Iterable[tuple[int, int]] = (),
+        k: int = 3,
+        insertion_strategy: Literal["fixed", "random"] = "random",
+        seed: int | None = None,
+        tree_choice: TreeChoices | None = None,
+        split_choice: SplitChoice | None = None,
+    ) -> None:
         """
-        Initialize the distributed k-ary splay network with the given parameters.
+        Initialize a new distributed k-ary splay network.
         """
-        self.request_seq = list(request_seq)
+        if k < 1:
+            raise ValueError("k must be at least 1")
+
+        self.request_seq: list[tuple[int, int]] = list(request_seq)
         super().__init__(
             node_keys, k=k, insertion_strategy=insertion_strategy, seed=seed,
             tree_choice=tree_choice, split_choice=split_choice,
@@ -40,34 +78,40 @@ class DistributedKarySplayNetwork(DistributedNetworkMixin, KarySplayTree):
         self._run_requests()
 
     @staticmethod
-    def _search_child(node, key):
+    def _search_child(
+        node: DistributedKAryNode,
+        key: int,
+    ) -> DistributedKAryNode | None:
         """
-        Return the child of the given node that should be followed to reach the specified key.
+        Return the child that should be followed to reach a key.
 
         Parameters
         ----------
-        node : DistributedKaryNode
+        node : DistributedKAryNode
             The node whose child is to be determined.
-        key : hashable
-            The key to be located in the subtree.
+        key : int
+            The key to locate in the subtree.
         Returns
         -------
-        DistributedKaryNode
-            The child node that should be followed to reach the specified key.
+        DistributedKAryNode | None
+            The child node that should be followed.
         """
         return node.children[node.child_index_for(key)]
 
     @staticmethod
-    def _subtree_contains(node, key):
+    def _subtree_contains(
+        node: DistributedKAryNode,
+        key: int,
+    ) -> bool:
         """
-        Check if the subtree rooted at the given node contains the specified key.
+        Check whether routing reaches the key in the subtree.
 
         Parameters
         ----------
-        node : DistributedKaryNode
+        node : DistributedKAryNode
             The root of the subtree to be checked.
-        key : hashable
-            The key to be located in the subtree.
+        key : int
+            The key to locate in the subtree.
 
         Returns
         -------
@@ -76,22 +120,23 @@ class DistributedKarySplayNetwork(DistributedNetworkMixin, KarySplayTree):
         """
         return node.routes_to(key)
 
-    def _step(self, node, other, lca):
+    def _step(
+        self,
+        node: DistributedKAryNode,
+        other: DistributedKAryNode,
+        lca: DistributedKAryNode,
+    ) -> None:
         """
-        Perform a single step of the distributed k-ary splay operation for the given node.
+        Perform one distributed k-ary splay step.
 
         Parameters
         ----------
-        node : DistributedKaryNode
+        node : DistributedKAryNode
             The node to be adjusted.
-        other : DistributedKaryNode
+        other : DistributedKAryNode
             The other node involved in the operation.
-        lca : DistributedKaryNode
+        lca : DistributedKAryNode
             The lowest common ancestor of the node and the other node.
-
-        Returns
-        -------
-        None
         """
         if self._is_zig(node, other, lca):
             self._k_semi_splay(node)

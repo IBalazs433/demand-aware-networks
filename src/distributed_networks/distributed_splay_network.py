@@ -1,81 +1,79 @@
 """
-Class for DiSplayNet, a distributed self-adjusting binary search tree network.
+Class for a distributed self-adjusting binary search tree network.
 """
 
-from src.data_structures.splay_tree import SplayTree
+from __future__ import annotations
+
+from collections.abc import Iterable
+from typing import Literal
+
+from src.data_structures import BinarySplayTree
 from src.distributed_networks.distributed_network import DistributedNetworkMixin
-from src.nodes.distributed_node import DistributedNode
+from src.nodes import DistributedBinaryNode
 
 
-class DistributedSplayNetwork(DistributedNetworkMixin, SplayTree):
+class DistributedBinarySplayTreeNetwork(DistributedNetworkMixin, BinarySplayTree):
     """
-    A distributed, concurrent splay tree network (DiSplayNet) based on
-    Peres et al., "Distributed Self-Adjusting Tree Networks".
+    Class representing a distributed, concurrent splay tree network.
 
-    One request arrives per round in sequence order. Endpoints
-    form exclusive pairs and move towards their lowest common ancestor (LCA)
-    with zig, zig-zig or zig-zag steps. Each round selects disjoint clusters
-    from the same topology, giving earlier requests priority, before applying
-    the steps and communicating adjacent pairs.
+    After initialization, all keys are inserted and the request sequence is
+    processed round by round.
 
     Parameters
     ----------
-    node_keys : iterable of int, optional
+    node_keys : Iterable[int], default=()
         The keys to insert into the network.
-    request_seq : iterable of tuple[int, int], optional
-        Requests represented as ``(sender_key, receiver_key)`` pairs. The
-        index of a request in the sequence is its priority.
-    insertion_strategy : {"fixed", "random"}, default="random"
+    request_seq : Iterable[tuple[int, int]], default=()
+        Requests represented as sender and receiver key pairs.
+    insertion_strategy : Literal["fixed", "random"], default="random"
         The strategy for inserting keys into the network.
-    seed : int or None, optional
-        The random seed used when ``insertion_strategy`` is ``"random"``.
+    seed : int | None, default=None
+        The random seed used when insertion_strategy is "random".
 
     Attributes
     ----------
-    root : DistributedNode or None
+    root : DistributedBinaryNode | None
         The root node of the network.
-    request_seq : list of tuple[int, int]
+    request_seq : list[tuple[int, int]]
         The requests processed during initialization.
-    communication_cost : int
-        Total work: the rotations of all steps plus one per served request.
-    cumulative_communication_costs : list of int
-        Cumulative work after each request, in request order. A request's
-        work is its rotations plus one; requests with equal or missing keys
-        cost nothing.
+    total_communication_cost : int
+        Total work performed by rotations and communication.
+    cumulative_communication_costs : list[int]
+        Cumulative work after each request.
     rounds : int
-        Number of rounds needed to serve all requests (the makespan).
-    active_requests_per_round : list of int
-        Number of requests still running at the start of each round.
-    progressed_requests_per_round : list of int
-        Number of requests that communicated or executed a step in each round.
+        Number of rounds needed to serve all requests.
+    active_requests_per_round : list[int]
+        Requests active at the start of each round.
+    progressed_requests_per_round : list[int]
+        Requests that progressed in each round.
     total_rotations : int
         Total number of rotations performed.
+
+    Methods
+    -------
+    _insert(key)
+        Insert a key and update subtree bounds.
+    _rotate_left(node)
+        Perform a left rotation and refresh bounds.
+    _rotate_right(node)
+        Perform a right rotation and refresh bounds.
+    _step(node, other, lca)
+        Perform one step toward the lowest common ancestor.
     """
 
-    node_class = DistributedNode
+    node_class: type[DistributedBinaryNode] = DistributedBinaryNode
 
     def __init__(
         self,
-        node_keys=(),
-        request_seq=(),
-        insertion_strategy="random",
-        seed=None,
-    ):
+        node_keys: Iterable[int] = (),
+        request_seq: Iterable[tuple[int, int]] = (),
+        insertion_strategy: Literal["fixed", "random"] = "random",
+        seed: int | None = None,
+    ) -> None:
         """
-        Initialize the distributed splay network with the given parameters.
-
-        Parameters
-        ----------
-        node_keys : iterable of int, optional
-            The keys to insert into the network.
-        request_seq : iterable of tuple[int, int], optional
-            Requests represented as ``(sender_key, receiver_key)`` pairs.
-        insertion_strategy : {"fixed", "random"}, default="random"
-            The strategy for inserting keys into the network.
-        seed : int or None, optional
-            The random seed used when ``insertion_strategy`` is ``"random"``.
+        Initialize a new distributed binary splay network.
         """
-        self.request_seq = list(request_seq)
+        self.request_seq: list[tuple[int, int]] = list(request_seq)
 
         super().__init__(
             node_keys=node_keys,
@@ -85,9 +83,9 @@ class DistributedSplayNetwork(DistributedNetworkMixin, SplayTree):
         
         self._run_requests()
 
-    def _insert(self, key):
+    def _insert(self, key: int) -> DistributedBinaryNode:
         """
-        Insert a key and update the subtree bounds on its path to the root.
+        Insert a key and update subtree bounds on its path to the root.
 
         Parameters
         ----------
@@ -96,7 +94,7 @@ class DistributedSplayNetwork(DistributedNetworkMixin, SplayTree):
 
         Returns
         -------
-        DistributedNode
+        DistributedBinaryNode
             The node corresponding to the inserted key.
         """
         node = super()._insert(key)
@@ -107,54 +105,58 @@ class DistributedSplayNetwork(DistributedNetworkMixin, SplayTree):
         return node
 
     @staticmethod
-    def _search_child(node, key):
+    def _search_child(
+        node: DistributedBinaryNode,
+        key: int,
+    ) -> DistributedBinaryNode | None:
         return node.left if key < node.key else node.right
 
-    def _rotate_left(self, node):
+    def _rotate_left(self, node: DistributedBinaryNode) -> None:
         """
         Perform a left rotation on the given node and update the subtree bounds.
 
         Parameters
         ----------
-        node : DistributedNode
+        node : DistributedBinaryNode
             The node to rotate left.
         """
         super()._rotate_left(node)
         self._update_rotated_bounds(node)
 
-    def _rotate_right(self, node):
+    def _rotate_right(self, node: DistributedBinaryNode) -> None:
         """
         Perform a right rotation on the given node and update the subtree bounds.
 
         Parameters
         ----------
-        node : DistributedNode
+        node : DistributedBinaryNode
             The node to rotate right.
         """
         super()._rotate_right(node)
         self._update_rotated_bounds(node)
 
     @staticmethod
-    def _update_rotated_bounds(node):
+    def _update_rotated_bounds(node: DistributedBinaryNode) -> None:
         """
         Refresh the bounds of a rotated node and of the node that replaced it.
 
         Parameters
         ----------
-        node : DistributedNode
+        node : DistributedBinaryNode
             The node that was rotated.
         """
         node.update_subtree_bounds()
-        node.parent.update_subtree_bounds()
+        if node.parent is not None:
+            node.parent.update_subtree_bounds()
 
     @staticmethod
-    def _subtree_contains(node, key):
+    def _subtree_contains(node: DistributedBinaryNode, key: int) -> bool:
         """
         Return True if the key lies in the node's subtree key range.
 
         Parameters
         ----------
-        node : DistributedNode
+        node : DistributedBinaryNode
             The node whose subtree is to be checked.
         key : int
             The key to check.
@@ -166,17 +168,22 @@ class DistributedSplayNetwork(DistributedNetworkMixin, SplayTree):
         """
         return node.smallest <= key <= node.largest
 
-    def _step(self, node, other, lca):
+    def _step(
+        self,
+        node: DistributedBinaryNode,
+        other: DistributedBinaryNode,
+        lca: DistributedBinaryNode,
+    ) -> None:
         """
-        Perform a zig, zig-zig or zig-zag step of ``node`` towards the LCA.
+        Perform a zig, zig-zig, or zig-zag step toward the LCA.
 
         Parameters
         ----------
-        node : DistributedNode
+        node : DistributedBinaryNode
             The node being moved.
-        other : DistributedNode
+        other : DistributedBinaryNode
             The other endpoint of the step.
-        lca : DistributedNode
+        lca : DistributedBinaryNode
             The lowest common ancestor of the two nodes.
         """
         parent = node.parent
@@ -189,13 +196,13 @@ class DistributedSplayNetwork(DistributedNetworkMixin, SplayTree):
             self._rotate_up(node)
             self._rotate_up(node)
 
-    def _rotate_up(self, node):
+    def _rotate_up(self, node: DistributedBinaryNode) -> None:
         """
-        Rotate ``node`` over its parent.
+        Rotate node over its parent.
 
         Parameters
         ----------
-        node : DistributedNode
+        node : DistributedBinaryNode
             The node to rotate up.
         """
         if node.is_left_child:

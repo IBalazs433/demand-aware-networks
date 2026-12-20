@@ -1,30 +1,28 @@
 """
-Data structures module.
-
-This module contains various data structures used in the project.
+Public data structure classes for the package.
 """
 
-from .bst import BinarySearchTree
-from .optimal_bst import OptimalBinarySearchTree
-from .splay_tree import SplayTree
-
-from .ternary_tree import TernaryTree
-from .optimal_ternary_tree import OptimalTernaryTree
-from .ternary_splay_tree import TernarySplayTree
-
-from .kary_tree import KaryTree
-from .optimal_kary_tree import OptimalKaryTree
-from .kary_splay_tree import KarySplayTree
-
+from .binary_optimal_search_tree import BinaryOptimalSearchTree
+from .binary_search_tree import BinarySearchTree
+from .binary_splay_tree import BinarySplayTree
+from .kary_optimal_search_tree import DPCost, KAryOptimalSearchTree
+from .kary_search_tree import (
+    KArySearchTree,
+    SplitChoice,
+    TreeChoice,
+    TreeChoices,
+)
+from .kary_splay_tree import KArySplayTree
 
 __all__ = [
     "BinarySearchTree",
-    "OptimalBinarySearchTree",
-    "SplayTree",
-    "TernaryTree",
-    "OptimalTernaryTree",
-    "TernarySplayTree",
-    "KaryTree",
-    "OptimalKaryTree",
-    "KarySplayTree"
+    "BinaryOptimalSearchTree",
+    "BinarySplayTree",
+    "KArySearchTree",
+    "TreeChoice",
+    "TreeChoices",
+    "SplitChoice",
+    "KAryOptimalSearchTree",
+    "DPCost",
+    "KArySplayTree",
 ]

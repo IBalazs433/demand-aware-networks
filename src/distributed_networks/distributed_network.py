@@ -2,62 +2,92 @@
 Shared round-based request processing for distributed splay networks.
 """
 
-from itertools import accumulate
+from __future__ import annotations
 
-from src.nodes.distributed_node import NodeState
+from itertools import accumulate
+from typing import Protocol
+
+from src.nodes import NodeState
+
+
+class DistributedNodeProtocol(Protocol):
+    """
+    Protocol for nodes used by the distributed network mixin.
+
+    Attributes
+    ----------
+    key : int
+        The identifier of the node.
+    parent : DistributedNodeProtocol | None
+        The parent of the node.
+    state : NodeState
+        The current distributed state of the node.
+    """
+
+    key: int
+    parent: DistributedNodeProtocol | None
+    state: NodeState
 
 
 class DistributedNetworkMixin:
     """
-    Round-based centralized simulation of the DiSplayNet protocol.
-
-    One request arrives per round in sequence order. Endpoint pairings
-    persist until communication completes. Each round
-    selects all candidate clusters from the same topology, resolves conflicts
-    by request priority, applies the disjoint steps, and then communicates
-    adjacent paired endpoints. The sender wins ties between the endpoints of
-    the same request. The simulation does not model individual messages.
+    Class for round-based centralized simulation of the DiSplayNet protocol.
 
     Attributes
     ----------
     rounds : int
         The number of rounds that have been processed.
-    active_requests_per_round : list of int
+    active_requests_per_round : list[int]
         The number of active requests in each round.
-    progressed_requests_per_round : list of int
+    progressed_requests_per_round : list[int]
         The number of requests that progressed in each round.
-    cumulative_communication_costs : list of int
+    cumulative_communication_costs : list[int]
         The cumulative communication costs for each request.
     total_communication_cost : int
         The total communication cost for all requests.
+
+    Methods
+    -------
+    _run_requests()
+        Serve all requests and set cost and round counters.
+    _serve_requests()
+        Run rounds until every request is served.
+    _search(key)
+        Find a node without changing the tree.
+    _set_state(node, state)
+        Set a node state if it is passive.
+    _adjacent(node1, node2)
+        Return whether two nodes are linked.
+    _lca(node1, node2)
+        Return the lowest common ancestor.
+    _is_zig(node, other, lca)
+        Return whether a step is a zig step.
+    _cluster(node, other, lca)
+        Return nodes whose child links change in a step.
     """
 
-    def _run_requests(self):
+    def _run_requests(self) -> None:
         """
-        Serve all requests and set the cost and round attributes.
-
-        This method initializes the round counter, tracks active and progressed requests per round,
-        serves all requests using the `_serve_requests` method, and computes the cumulative and total
-        communication costs.
+        Serve all requests and set cost and round attributes.
         """
-        self.rounds = 0
-        self.active_requests_per_round = []
-        self.progressed_requests_per_round = []
+        self.rounds: int = 0
+        self.active_requests_per_round: list[int] = []
+        self.progressed_requests_per_round: list[int] = []
         request_costs = self._serve_requests()
-        self.cumulative_communication_costs = list(accumulate(request_costs))
-        self.total_communication_cost = sum(request_costs)
+        self.cumulative_communication_costs: list[int] = list(accumulate(request_costs))
+        self.total_communication_cost: int = sum(request_costs)
 
-    def _serve_requests(self):
+    def _serve_requests(self) -> list[int]:
         """
-        Run rounds until every request is served and return the cost of each request.
+        Run rounds until every request is served.
 
         Returns
         -------
-        list of int
+        list[int]
             The communication cost for each request.
         """
         # Initialize request costs and pending requests for the simulation.
-        request_costs = [0] * len(self.request_seq)
+        request_costs: list[int] = [0] * len(self.request_seq)
         pending = []
         all_endpoints = set()
 
@@ -166,9 +196,9 @@ class DistributedNetworkMixin:
 
         return request_costs
 
-    def _search(self, key):
+    def _search(self, key: int) -> DistributedNodeProtocol | None:
         """
-        Find a node without changing the tree or its search costs.
+        Find a node without changing the tree or search costs.
         
         Parameters
         ----------
@@ -177,7 +207,7 @@ class DistributedNetworkMixin:
 
         Returns
         -------
-        Node or None
+        DistributedNodeProtocol | None
             The node with the specified key, or None if not found.
         """
         node = self.root
@@ -186,13 +216,13 @@ class DistributedNetworkMixin:
         return node
 
     @staticmethod
-    def _set_state(node, state):
+    def _set_state(node: DistributedNodeProtocol, state: NodeState) -> None:
         """
-        Set the state for the highest priority request; lower ones do not override it.
+        Set a node state only while it is passive.
 
         Parameters
         ----------
-        node : Node
+        node : DistributedNodeProtocol
             The node whose state is to be set.
         state : NodeState
             The state to set for the node.
@@ -201,15 +231,18 @@ class DistributedNetworkMixin:
             node.state = state
 
     @staticmethod
-    def _adjacent(node1, node2):
+    def _adjacent(
+        node1: DistributedNodeProtocol,
+        node2: DistributedNodeProtocol,
+    ) -> bool:
         """
-        Return True if the nodes are linked.
+        Return whether two nodes are directly linked.
 
         Parameters
         ----------
-        node1 : Node
+        node1 : DistributedNodeProtocol
             The first node.
-        node2 : Node
+        node2 : DistributedNodeProtocol
             The second node.
 
         Returns
@@ -219,20 +252,24 @@ class DistributedNetworkMixin:
         """
         return node1.parent is node2 or node2.parent is node1
 
-    def _lca(self, node1, node2):
+    def _lca(
+        self,
+        node1: DistributedNodeProtocol,
+        node2: DistributedNodeProtocol,
+    ) -> DistributedNodeProtocol:
         """
-        Return the lowest common ancestor, found with node-local information.
+        Return the lowest common ancestor using node-local information.
 
         Parameters
         ----------
-        node1 : Node
+        node1 : DistributedNodeProtocol
             The first node.
-        node2 : Node
+        node2 : DistributedNodeProtocol
             The second node.
 
         Returns
         -------
-        Node
+        DistributedNodeProtocol
             The lowest common ancestor of the two nodes.
         """
         current_node = node1
@@ -241,46 +278,53 @@ class DistributedNetworkMixin:
         return current_node
 
     @staticmethod
-    def _is_zig(node, other, lca):
+    def _is_zig(
+        node: DistributedNodeProtocol,
+        other: DistributedNodeProtocol,
+        lca: DistributedNodeProtocol,
+    ) -> bool:
         """
-        Return True if the step is a single (semi-)rotation.
-
-        A node never moves above the other endpoint. Otherwise it replaces the LCA.
+        Return True if the step is a single rotation or semi-splay.
 
         Parameters
         ----------
-        node : Node
+        node : DistributedNodeProtocol
             The node being moved.
-        other : Node
+        other : DistributedNodeProtocol
             The other endpoint of the step.
-        lca : Node
+        lca : DistributedNodeProtocol
             The lowest common ancestor of the two nodes.
 
         Returns
         -------
         bool
-            True if the step is a single (semi-)rotation, False otherwise.
+            True if the step is a zig or semi-splay, False otherwise.
         """
         parent = node.parent
         return parent is lca or (parent.parent is lca and lca is other)
 
-    def _cluster(self, node, other, lca):
+    def _cluster(
+        self,
+        node: DistributedNodeProtocol,
+        other: DistributedNodeProtocol,
+        lca: DistributedNodeProtocol,
+    ) -> list[DistributedNodeProtocol]:
         """
-        Return the nodes whose child links change in the step of ``node``.
+        Return the nodes whose child links change in the step of node.
 
         Parameters
         ----------
-        node : Node
+        node : DistributedNodeProtocol
             The node being moved.
-        other : Node
+        other : DistributedNodeProtocol
             The other endpoint of the step.
-        lca : Node
+        lca : DistributedNodeProtocol
             The lowest common ancestor of the two nodes.
 
         Returns
         -------
-        list of Node
-            The nodes whose child links change in the step of ``node``.
+        list[DistributedNodeProtocol]
+            The nodes whose child links change in the step of node.
         """
         parent = node.parent
         grandparent = parent.parent
