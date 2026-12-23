@@ -1,6 +1,4 @@
-"""
-Class representing a k-ary search tree.
-"""
+"""Class representing a k-ary search tree."""
 
 from __future__ import annotations
 
@@ -18,58 +16,62 @@ SplitChoice = list[list[list[int | None]]]
 
 class KArySearchTree:
     """
-    Class representing a k-ary search tree.
-
-    After initialization, all keys will be inserted and the access sequence
-    will be processed. Each node can have up to k children.
+    Construct a k-ary search tree and process the access sequence in order.
 
     Parameters
     ----------
     node_keys : Iterable[int], default=()
-        Unique node identifiers.
+        Distinct identifiers from 0 to n - 1.
     access_seq : Iterable[int], default=()
-        Accesses processed during initialization.
+        Sequence of accesses to existing identifiers.
     k : int, default=3
-        Maximum number of children per node.
-    insertion_strategy : Literal["fixed", "random"], default="random"
-        Fixed construction uses tree and split choices from dynamic programming.
+        Maximum number of children per node. Must be at least two.
+    insertion_strategy : Literal['fixed', 'random'], default='random'
+        Use random partitions or reconstruct the tree from fixed choices.
     seed : int | None, default=None
-        Seed for random construction.
+        Seed for the local random number generator.
     tree_choice : TreeChoices | None, default=None
-        Dynamic-programming choices for fixed construction.
+        Root indices and child counts for fixed construction.
     split_choice : SplitChoice | None, default=None
-        Dynamic-programming split choices for fixed construction.
+        Forest split points for fixed construction.
 
     Attributes
     ----------
-    root : KAryNode | None
-        The root node of the k-ary tree.
+    root : KAryNode or None
+        Root of the current tree, or None for an empty tree.
     k : int
-        The maximum number of children per node.
+        Maximum number of children per node.
     total_search_cost : int
-        Cumulative number of nodes visited during all searches.
-    cumulative_search_costs : list[int]
-        Cumulative search costs after each search.
+        Total number of nodes visited during all searches.
+    cumulative_search_costs : list of int
+        Running total of visited nodes after each access.
 
     Methods
     -------
     _build_fixed_tree(node_keys, tree_choice, split_choice, start, end)
-        Build a fixed subtree using dynamic-programming choices.
-    _build_forest(...)
-        Build a fixed forest from a subtree interval.
+        Reconstruct a tree from the optimal choices for an interval.
+    _build_forest(node_keys, tree_choice, split_choice, start, end, count)
+        Expand forest splits iteratively and assign routing keys from the
+        leaves upwards.
     _build_random_tree(node_keys)
-        Build a random k-ary tree.
+        Choose a random root and recursively partition the remaining keys.
     _partition_keys(keys, count)
-        Partition keys into a requested number of groups.
+        Choose random cut positions between consecutive keys.
     _assign_routing_keys(node)
-        Assign routing separators from child subtrees.
+        Set each separator to the first integer after the preceding occupied
+        range.
+    _subtree_min()
+        Follow the first occupied child at each level.
+    _subtree_max()
+        Follow the last occupied child at each level.
     _search(key)
-        Search for a key and update the search cost.
+        Follow routing keys and record the number of visited nodes.
 
     Notes
     -----
-    For k=2, routing separators remain independent of the node key and do
-    not necessarily produce the same model as a binary search tree.
+    Random construction chooses a root and a feasible pair of left and right
+    child counts. Each side is split into consecutive groups. Fixed
+    construction uses the supplied dynamic programming tables.
     """
 
     node_class: type[KAryNode] = KAryNode
@@ -85,13 +87,12 @@ class KArySearchTree:
         split_choice: SplitChoice | None = None,
     ) -> None:
         """
-        Initialize a new k-ary search tree.
+        Initialize the KArySearchTree instance.
         """
-        node_keys_list: list[int] = sorted(list(node_keys))
-        access_seq_list: list[int] = list(access_seq)
+        node_keys_list = sorted(node_keys)
 
-        if k < 1:
-            raise ValueError("k must be at least 1")
+        if k < 2:
+            raise ValueError("k must be at least 2")
         if insertion_strategy not in ("fixed", "random"):
             raise ValueError("insertion_strategy must be 'fixed' or 'random'")
         if insertion_strategy == "fixed":
@@ -118,123 +119,109 @@ class KArySearchTree:
         else:
             self.root = self._build_random_tree(node_keys_list)
 
-        for key in access_seq_list:
+        for key in access_seq:
             self._search(key)
 
     def _build_fixed_tree(
-        self,
-        node_keys: list[int],
-        tree_choice: TreeChoices,
-        split_choice: SplitChoice,
-        start: int,
-        end: int,
+        self, node_keys: list[int], tree_choice: TreeChoices,
+        split_choice: SplitChoice, start: int, end: int,
     ) -> KAryNode | None:
         """
-        Build a fixed subtree using dynamic-programming choices.
+        Reconstruct a tree from the optimal choices for an interval.
 
         Parameters
         ----------
         node_keys : list[int]
-            The keys in the current subtree range.
+            Sorted identifiers used for construction.
         tree_choice : TreeChoices
-            Root and forest choices for fixed construction.
+            Root indices and child counts for fixed construction.
         split_choice : SplitChoice
-            Split choices for fixed forest construction.
+            Forest split points for fixed construction.
         start : int
-            The starting key index.
+            First index of the interval, inclusive.
         end : int
-            The ending key index.
+            Last index of the interval, inclusive.
 
         Returns
         -------
         KAryNode | None
-            The subtree root, or None for an empty range.
+            Root of the reconstructed tree, or None for an empty interval.
         """
         if start > end:
             return None
-        
-        root, left_count, right_count = tree_choice[start][end]
-        node = self.node_class(node_keys[root], self.k)
-        left_forest = self._build_forest(
-            node_keys, tree_choice, split_choice,
-            start, root - 1, left_count
-        )
-        right_forest = self._build_forest(
-            node_keys, tree_choice, split_choice, 
-            root + 1, end, right_count
-        )
-
-        for index, child in enumerate(left_forest):
-            node.set_child(index, child)
-        for index, child in enumerate(right_forest, self.k - len(right_forest)):
-            node.set_child(index, child)
-
-        self._assign_routing_keys(node)
-        return node
+        return self._build_forest(
+            node_keys, tree_choice, split_choice, start, end, 1
+        )[0]
 
     def _build_forest(
-        self,
-        node_keys: list[int],
-        tree_choice: TreeChoices,
-        split_choice: SplitChoice,
-        start: int,
-        end: int,
-        count: int,
+        self, node_keys: list[int], tree_choice: TreeChoices,
+        split_choice: SplitChoice, start: int, end: int, count: int,
     ) -> list[KAryNode]:
         """
-        Build the requested fixed forest by recursively splitting its range.
+        Expand forest splits iteratively and assign routing keys from the leaves
+        upwards.
 
         Parameters
         ----------
         node_keys : list[int]
-            The keys in the forest range.
+            Sorted identifiers used for construction.
         tree_choice : TreeChoices
-            Root and forest choices for fixed construction.
+            Root indices and child counts for fixed construction.
         split_choice : SplitChoice
-            Split choices for fixed forest construction.
+            Forest split points for fixed construction.
         start : int
-            The starting key index.
+            First index of the interval, inclusive.
         end : int
-            The ending key index.
+            Last index of the interval, inclusive.
         count : int
-            The number of subtrees to build.
+            Number of trees in the forest.
 
         Returns
         -------
         list[KAryNode]
-            The roots of the constructed subtrees.
+            Roots of the reconstructed trees in interval order.
         """
-        if count == 0:
-            return []
-        if count == 1:
-            node = self._build_fixed_tree(
-                node_keys, tree_choice, split_choice, start, end
-            )
-            return [] if node is None else [node]
-        
-        split = split_choice[start][end][count]
-        return [
-            self._build_fixed_tree(
-                node_keys, tree_choice, split_choice, start, split
-            ),
-            *self._build_forest(
-                node_keys, tree_choice, split_choice, split + 1, end, count - 1
-            ),
-        ]
+        roots = []
+        nodes = []
+        stack = [(start, end, count, None, 0)]
+        while stack:
+            i, j, t, parent, slot = stack.pop()
+            if t == 0:
+                if i <= j:
+                    raise ValueError("Nonempty forest with zero roots")
+                continue
+            if t > 1:
+                split = split_choice[i][j][t]
+                if split is None:
+                    raise ValueError("Missing forest split")
+                stack.append((split + 1, j, t - 1, parent, slot + 1))
+                j = split
+            r, left, right = tree_choice[i][j]
+            node = self.node_class(node_keys[r], self.k)
+            nodes.append(node)
+            if parent is None:
+                roots.append(node)
+            else:
+                parent.set_child(slot, node)
+            stack.append((r + 1, j, right, node, self.k - right))
+            stack.append((i, r - 1, left, node, 0))
+        for node in reversed(nodes):
+            self._assign_routing_keys(node)
+        return roots
 
     def _build_random_tree(self, node_keys: list[int]) -> KAryNode | None:
         """
-        Build a random k-ary search tree from the given keys.
+        Choose a random root and recursively partition the remaining keys.
 
         Parameters
         ----------
         node_keys : list[int]
-            The keys to insert below the root.
+            Sorted identifiers used for construction.
 
         Returns
         -------
         KAryNode | None
-            The constructed root, or None for an empty key list.
+            Root of the random tree, or None for an empty input.
         """
         if not node_keys:
             return None
@@ -252,8 +239,7 @@ class KArySearchTree:
             if left_count + right_count <= self.k
         ]
         if not allocations:
-            self._assign_routing_keys(node)
-            return node
+            raise ValueError("No feasible child allocation")
 
         left_count, right_count = self._rng.choice(allocations)
         for index, group in enumerate(self._partition_keys(left_keys, left_count)):
@@ -262,25 +248,26 @@ class KArySearchTree:
             self._partition_keys(right_keys, right_count), self.k - right_count
         ):
             node.set_child(index, self._build_random_tree(group))
-            
+
         self._assign_routing_keys(node)
         return node
 
     def _partition_keys(self, keys: list[int], count: int) -> list[list[int]]:
         """
-        Partition keys into an approximately random set of groups.
+        Choose random cut positions between consecutive keys.
 
         Parameters
         ----------
         keys : list[int]
-            The keys to partition.
+            Sorted identifiers on one side of the root.
         count : int
-            The number of groups to partition the keys into.
+            Number of consecutive groups to form.
 
         Returns
         -------
         list[list[int]]
-            The partitioned groups of keys.
+            Consecutive groups in their original order, or an empty list for
+            zero groups.
         """
         if count < 0:
             raise ValueError("count must be non-negative")
@@ -290,81 +277,89 @@ class KArySearchTree:
             raise ValueError("count cannot exceed the number of keys")
         if count == 1:
             return [keys]
-        
+
         cuts = sorted(self._rng.sample(range(1, len(keys)), count - 1))
         bounds = [0, *cuts, len(keys)]
         return [keys[a:b] for a, b in zip(bounds, bounds[1:])]
 
     def _assign_routing_keys(self, node: KAryNode) -> None:
         """
-        Assign routing separators from the keys in adjacent child subtrees.
+        Set each separator to the first integer after the preceding occupied
+        range.
 
         Parameters
         ----------
         node : KAryNode
-            The node to assign routing keys to.
-        """
-        routing_keys: list[float] = []
-        for boundary in range(1, self.k):
-            lower = [self._subtree_max(c) for c in node.children[:boundary] if c]
-            upper = [self._subtree_min(c) for c in node.children[boundary:] if c]
-            if all(node.key > key for key in lower) and all(node.key < key for key in upper):
-                (upper if boundary == 1 else lower).append(node.key)
-            if lower and upper:
-                routing_keys.append((max(lower) + min(upper)) / 2)
-            elif lower:
-                routing_keys.append(max(lower) + 0.5)
-            else:
-                routing_keys.append(min(upper) - 0.5)
-        node.set_routing_keys(routing_keys)
+            Root of the subtree to inspect.
 
-    @classmethod
-    def _subtree_min(cls, node: KAryNode) -> int:
+        Notes
+        -----
+        Before the first occupied child, use the subtree minimum. Repeat the
+        previous boundary for empty positions.
         """
-        Find the minimum key in a subtree.
+        lower = self._subtree_min(node)
+        keys = []
+        for child in node.children[:-1]:
+            if child is not None:
+                lower = self._subtree_max(child) + 1
+            keys.append(lower)
+        node.set_routing_keys(keys)
+
+    @staticmethod
+    def _subtree_min(node: KAryNode) -> int:
+        """
+        Follow the first occupied child at each level.
 
         Parameters
         ----------
         node : KAryNode
-            The root node of the subtree.
+            Root of the subtree to inspect.
 
         Returns
         -------
         int
-            The minimum key in the subtree.
+            Smallest identifier in the subtree, including its root.
         """
-        return min([node.key] + [cls._subtree_min(c) for c in node.children if c])
+        result = node.key
+        while node is not None:
+            result = min(result, node.key)
+            node = next((c for c in node.children if c is not None), None)
+        return result
 
-    @classmethod
-    def _subtree_max(cls, node: KAryNode) -> int:
+    @staticmethod
+    def _subtree_max(node: KAryNode) -> int:
         """
-        Find the maximum key in a subtree.
+        Follow the last occupied child at each level.
 
         Parameters
         ----------
         node : KAryNode
-            The root node of the subtree.
+            Root of the subtree to inspect.
 
         Returns
         -------
         int
-            The maximum key in the subtree.
+            Largest identifier in the subtree, including its root.
         """
-        return max([node.key] + [cls._subtree_max(c) for c in node.children if c])
+        result = node.key
+        while node is not None:
+            result = max(result, node.key)
+            node = next((c for c in reversed(node.children) if c is not None), None)
+        return result
 
     def _search(self, key: int) -> KAryNode | None:
         """
-        Search for a key and update the cumulative search cost.
+        Follow routing keys and record the number of visited nodes.
 
         Parameters
         ----------
         key : int
-            The key to search for.
+            Identifier to locate.
 
         Returns
         -------
         KAryNode | None
-            The node containing the key, or None if it is absent.
+            The matching node, or None if the search reaches an empty position.
         """
         current_node = self.root
         cost = 0

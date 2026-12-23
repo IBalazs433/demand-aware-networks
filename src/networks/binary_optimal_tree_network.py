@@ -1,49 +1,50 @@
-"""
-Class representing an optimal binary tree network.
-"""
+"""Optimal static binary search tree network for a known request sequence."""
 
 from __future__ import annotations
 
 from collections.abc import Iterable
-from math import inf
 
 from .binary_tree_network import BinaryTreeNetwork
 
 
 class BinaryOptimalTreeNetwork(BinaryTreeNetwork):
     """
-    Class representing an optimal binary tree network.
-
-    The network is constructed to minimize communication cost for the given
-    request sequence. After initialization, all keys are inserted and the request
-    sequence isprocessed.
+    Minimize the sum of pairwise distances over static binary search trees.
 
     Parameters
     ----------
     node_keys : Iterable[int], default=()
-        The keys to insert into the network.
+        Each identifier from 0 to n - 1 exactly once, in any order.
+        The implementation assumes identifiers are matrix indices.
     request_seq : Iterable[tuple[int, int]], default=()
-        Requests represented as sender and receiver key pairs.
+        Complete sequence of sender and receiver pairs. The network is
+        optimized for this sequence and then replays it in input order.
 
     Attributes
     ----------
-    root : BinaryNode | None
-        The root node of the network.
+    root : BinaryNode or None
+        Root of the chosen network, or None for an empty tree.
     total_communication_cost : int
-        Total path length of all requests.
+        Minimum total distance in edges for the supplied requests.
     cumulative_communication_costs : list[int]
-        Cumulative communication costs after each request.
+        Running communication cost on the chosen fixed topology.
 
     Methods
     -------
     _build_request_matrix(num_nodes, requests)
-        Build the matrix of directed request counts.
+        Count requests in each direction.
     _interval_weights(num_nodes, request_matrix)
-        Build weights for routing requests in key intervals.
+        Compute the external demand of each interval.
     _optimal_bst_network_dp(num_nodes, request_matrix)
-        Compute optimal root indices for key intervals.
+        Choose an optimal root for each interval.
     _insertion_order(dp_roots, i, j)
-        Compute a preorder insertion order from the root table.
+        Recover the preorder insertion sequence.
+
+    Notes
+    -----
+    The DP takes O(n^3) time and O(n^2) space. Storing m requests and
+    their cost history takes O(m) additional space. Replay takes
+    O(m(h + 1)) time for a tree of height h.
     """
 
     def __init__(
@@ -51,175 +52,148 @@ class BinaryOptimalTreeNetwork(BinaryTreeNetwork):
         node_keys: Iterable[int] = (),
         request_seq: Iterable[tuple[int, int]] = (),
     ) -> None:
-        """
-        Initialize a new optimal binary tree network.
-        """
-        node_keys_list: list[int] = sorted(list(node_keys))
-        request_seq_list: list[tuple[int, int]] = list(request_seq)
-        num_nodes: int = len(node_keys_list)
-
-        request_matrix: list[list[int]] = self._build_request_matrix(
-            num_nodes,
-            request_seq_list,
-        )
-        dp_roots: list[list[int]] = self._optimal_bst_network_dp(
-            num_nodes,
-            request_matrix,
-        )
-        insertion_order: list[int] = self._insertion_order(
-            dp_roots,
-            0,
-            num_nodes - 1,
-        )
-
-        super().__init__(
-            node_keys=insertion_order,
-            request_seq=request_seq_list,
-            insertion_strategy="fixed",
-        )
+        """Construct the optimal topology before replaying the requests."""
+        n = len(list(node_keys))
+        requests = list(request_seq)
+        matrix = self._build_request_matrix(n, requests)
+        roots = self._optimal_bst_network_dp(n, matrix)
+        order = self._insertion_order(roots, 0, n - 1)
+        super().__init__(order, requests, insertion_strategy="fixed")
 
     @staticmethod
     def _build_request_matrix(
-        num_nodes: int,
-        requests: Iterable[tuple[int, int]],
+        num_nodes: int, requests: Iterable[tuple[int, int]]
     ) -> list[list[int]]:
         """
-        Build the request matrix, where entry (i, j) counts requests from i to j.
+        Count directed requests, including repeated pairs.
 
         Parameters
         ----------
         num_nodes : int
-            The number of nodes in the network.
+            Number of network nodes.
         requests : Iterable[tuple[int, int]]
-            Requests represented as sender and receiver key pairs.
+            Ordered sender and receiver identifiers.
 
         Returns
         -------
         list[list[int]]
-            The request matrix where entry (i, j) counts requests from i to j.
+            Entry [u][v] counts requests from u to v.
         """
-        request_matrix = [[0] * num_nodes for _ in range(num_nodes)]
+        matrix = [[0] * num_nodes for _ in range(num_nodes)]
         for sender, receiver in requests:
-            request_matrix[sender][receiver] += 1
-        return request_matrix
+            matrix[sender][receiver] += 1
+        return matrix
 
     @staticmethod
     def _interval_weights(
-        num_nodes: int,
-        request_matrix: list[list[int]],
-    ) -> list[list[list[int]]]:
-        """
-        Compute interval weights for routing requests.
-
-        Parameters
-        ----------
-        num_nodes : int
-            The number of nodes in the network.
-        request_matrix : list[list[int]]
-            The matrix of request counts between nodes.
-
-        Returns
-        -------
-        list[list[list[int]]]
-            The interval weights for each segment [i, j].
-        """
-        W = [[None] * num_nodes for _ in range(num_nodes)]
-
-        for i in range(num_nodes):
-            for j in range(i, num_nodes):
-                vec = [0] * num_nodes
-
-                for v in range(i, j + 1):
-                    for u in range(num_nodes):
-                        if not i <= u <= j:
-                            vec[v] += (
-                                request_matrix[u][v]
-                                + request_matrix[v][u]
-                            )
-                W[i][j] = vec
-        return W
-
-    @classmethod
-    def _optimal_bst_network_dp(
-        cls,
-        num_nodes: int,
-        request_matrix: list[list[int]],
+        num_nodes: int, request_matrix: list[list[int]]
     ) -> list[list[int]]:
         """
-        Compute the optimal root index for every key interval.
+        Compute the demand crossing each interval boundary in O(n^2) time.
 
         Parameters
         ----------
         num_nodes : int
-            The number of nodes in the network.
+            Number of network nodes.
         request_matrix : list[list[int]]
-            The request matrix where entry (i, j) counts requests from i to j.
+            Directed request counts indexed by sender and receiver.
 
         Returns
         -------
         list[list[int]]
-            The table of optimal root indices for each key interval.
+            Entry [i][j] counts requests with exactly one endpoint in
+            the inclusive interval [i, j]. Only i <= j is used.
+
+        Notes
+        -----
+        Adding j to [i, j-1] adds all its incident nonlocal requests,
+        except that requests to the old interval stop crossing the cut.
+        Subtract twice their count to account for both changes.
         """
-        W = cls._interval_weights(num_nodes, request_matrix)
-
-        # Initialize the cost and root matrices for dynamic programming.
-        dp_cost = [[0] * num_nodes for _ in range(num_nodes)]
-        dp_roots = [[0] * num_nodes for _ in range(num_nodes)]
-
-        # Fill the cost and root matrices using dynamic programming.
-        # Consider all possible roots for the current interval and choose the one with the minimum cost.
-        for length in range(1, num_nodes + 1):
-            for i in range(num_nodes - length + 1):
-                j = i + length - 1
-                best_cost = inf
-                best_root = -1
-
-                for root in range(i, j + 1):
-                    cost = 0
-                    if root > i:
-                        cost += dp_cost[i][root - 1]
-                        cost += sum(W[i][root - 1][i:root])
-                    if root < j:
-                        cost += dp_cost[root + 1][j]
-                        cost += sum(W[root + 1][j][root + 1:j + 1])
-                    if cost < best_cost:
-                        best_cost = cost
-                        best_root = root
-
-                dp_cost[i][j] = best_cost
-                dp_roots[i][j] = best_root
-
-        return dp_roots
+        n = num_nodes
+        weights = [[0] * n for _ in range(n)]
+        for j in range(n):
+            row = request_matrix[j]
+            incident = sum(row) + sum(r[j] for r in request_matrix) - 2 * row[j]
+            weights[j][j] = incident
+            inside = 0
+            for i in range(j - 1, -1, -1):
+                inside += row[i] + request_matrix[i][j]
+                weights[i][j] = weights[i][j - 1] + incident - 2 * inside
+        return weights
 
     @classmethod
-    def _insertion_order(
-        cls,
-        dp_roots: list[list[int]],
-        i: int,
-        j: int,
-    ) -> list[int]:
+    def _optimal_bst_network_dp(
+        cls, num_nodes: int, request_matrix: list[list[int]]
+    ) -> list[list[int]]:
         """
-        Compute a preorder insertion order from the root table.
+        Select the best root for every nonempty interval.
+
+        Parameters
+        ----------
+        num_nodes : int
+            Number of network nodes.
+        request_matrix : list[list[int]]
+            Directed request counts.
+
+        Returns
+        -------
+        list[list[int]]
+            Entry [i][j] gives the smallest optimal root index for [i, j].
+
+        Notes
+        -----
+        Each subtree cost includes the edge to its parent. The demand
+        crossing this edge depends only on the subtree interval. At the
+        network root the external demand is zero. Empty intervals
+        contribute zero when the root is an interval endpoint.
+        """
+        n = num_nodes
+        costs = cls._interval_weights(n, request_matrix)
+        roots = [[0] * n for _ in range(n)]
+        for length in range(2, n + 1):
+            for i in range(n - length + 1):
+                j = i + length - 1
+                left = costs[i]
+                best_root = i
+                best = costs[i + 1][j]
+                for r in range(i + 1, j):
+                    candidate = left[r - 1] + costs[r + 1][j]
+                    if candidate < best:
+                        best, best_root = candidate, r
+                if left[j - 1] < best:
+                    best, best_root = left[j - 1], j
+                left[j] += best
+                roots[i][j] = best_root
+        for i in range(n):
+            roots[i][i] = i
+        return roots
+
+    @classmethod
+    def _insertion_order(cls, dp_roots: list[list[int]], i: int, j: int) -> list[int]:
+        """
+        Reconstruct the network by iterative preorder traversal.
 
         Parameters
         ----------
         dp_roots : list[list[int]]
-            The table of optimal root indices for each key interval.
-        i : int
-            The starting index of the key interval.
-        j : int
-            The ending index of the key interval.
+            Optimal root indices for each interval.
+        i, j : int
+            Inclusive lower and upper identifier bounds.
 
         Returns
         -------
         list[int]
-            The preorder insertion order of keys for the given interval.
+            Insertion order that reproduces the tree, or an empty list
+            when the interval is empty.
         """
-        if i > j:
-            return []
-        r = dp_roots[i][j]
-        return (
-            [r]
-            + cls._insertion_order(dp_roots, i, r - 1)
-            + cls._insertion_order(dp_roots, r + 1, j)
-        )
+        order = []
+        stack = [(i, j)]
+        while stack:
+            lo, hi = stack.pop()
+            if lo <= hi:
+                root = dp_roots[lo][hi]
+                order.append(root)
+                stack.append((root + 1, hi))
+                stack.append((lo, root - 1))
+        return order

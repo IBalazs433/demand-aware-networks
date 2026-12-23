@@ -172,19 +172,25 @@ def test_valid_requests_keep_their_sequence_positions(network_class, kwargs):
 
 
 @pytest.mark.parametrize(
-    ("network_class", "kwargs", "pair"),
+    ("network_class", "kwargs", "pair", "active", "progressed"),
     [
-        (DistributedBinarySplayTreeNetwork, {}, (0, 4)),
-        (DistributedKArySplayTreeNetwork, {"k": 4}, (0, 3)),
+        (DistributedBinarySplayTreeNetwork, {}, (0, 4), [1, 2, 1], [1, 1, 1]),
+        (
+            DistributedKArySplayTreeNetwork,
+            {"k": 4},
+            (0, 3),
+            [1, 2, 2, 1],
+            [1, 1, 1, 1],
+        ),
     ],
 )
 def test_new_request_arrives_while_earlier_request_is_active(
-    network_class, kwargs, pair,
+    network_class, kwargs, pair, active, progressed,
 ):
     network = network_class(range(31), [pair, pair], seed=2, **kwargs)
 
-    assert network.active_requests_per_round == [1, 2, 1]
-    assert network.progressed_requests_per_round == [1, 1, 1]
+    assert network.active_requests_per_round == active
+    assert network.progressed_requests_per_round == progressed
     assert network.total_communication_cost == network.total_rotations + 2
 
 

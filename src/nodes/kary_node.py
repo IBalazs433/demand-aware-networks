@@ -1,6 +1,4 @@
-"""
-Class representing a k-ary tree node.
-"""
+"""Node with indexed child positions and ordered separators."""
 
 from __future__ import annotations
 
@@ -12,55 +10,58 @@ from .node import Node
 
 class KAryNode(Node):
     """
-    Class representing a node in a k-ary tree.
+    Represent a node with k indexed child positions and ordered routing
+    keys.
 
     Parameters
     ----------
     key : int
-        The identifier of the node.
+        Fixed identifier of the node.
     k : int
-        The maximum number of children the node can have.
+        Maximum number of children per node. Must be at least two.
     parent : KAryNode | None, default=None
-        The parent of the node.
+        Parent of the node, or None for a root.
     routing_keys : Iterable[float], default=()
-        The routing keys for the node.
+        Routing elements to store in increasing order.
 
     Attributes
     ----------
-    _key : int
-        The identifier of the node.
+    key : int
+        Identifier checked before routing a search.
+    parent : KAryNode or None
+        Parent of the node, or None at the root.
     k : int
-        The maximum number of children the node can have.
-    parent : KAryNode | None
-        The parent of the KAryNode.
-    routing_keys : list[float]
-        The routing keys for the KAryNode.
-    children : list[KAryNode | None]
-        The children of the KAryNode.
+        Number of child positions.
+    routing_keys : list of float
+        Sorted separators. Equal separators represent empty intervals.
+    children : list of KAryNode or None
+        Child references in interval order. Empty positions contain None.
 
     Properties
     ----------
-    key : int
-        The key of the KAryNode.
-    parent : KAryNode | None
-        The parent of the KAryNode.
-    num_children : int
-        The number of non-None children of the KAryNode.
-    is_full : bool
-        Whether the KAryNode has k children.
-    is_leaf : bool
-        Whether the KAryNode has no children.
-    child_index : int | None
-        The index of this KAryNode in its parent's children list.
+    num_children
+        Count the occupied child positions.
+    is_full
+        Check whether all child positions are occupied.
+    is_leaf
+        Check whether the node is a leaf.
+    child_index
+        Locate this node in its parent's child list.
 
     Methods
     -------
     set_routing_keys(routing_keys)
-        Set the routing keys for the KAryNode.
+        Sort and store at most k - 1 routing elements.
     child_index_for(key)
-        Return the index of the child for the given key.
+        Find the child position for a search key.
     set_child(index, child)
-        Set the child at the specified index.
+        Replace one child and update the affected parent references.
+
+    Notes
+    -----
+    A complete routing array has k - 1 separators. Partial arrays are
+    allowed during construction. A key equal to a separator is routed to its
+    right.
     """
 
     def __init__(
@@ -71,50 +72,71 @@ class KAryNode(Node):
         routing_keys: Iterable[float] = (),
     ) -> None:
         """
-        Initialize a new KAryNode.
+        Initialize the KAryNode instance.
         """
-        if k < 1:
-            raise ValueError("k must be at least 1")
-
+        if k < 2:
+            raise ValueError("k must be at least 2")
         super().__init__(key, parent)
         self.k = k
-        self.routing_keys: list[float] = []
         self.children: list[KAryNode | None] = [None] * k
         self.set_routing_keys(routing_keys)
 
     def __repr__(self) -> str:
         """
-        Return a string representation of the KAryNode.
+        Return a string representation of the node.
+
+        Returns
+        -------
+        str
+            A description of the node.
         """
-        return f"KaryNode(key={self.key}, routing_keys={self.routing_keys})"
+        return f"KAryNode(key={self.key}, routing_keys={self.routing_keys})"
 
     @property
     def num_children(self) -> int:
         """
-        Return the number of non-None children of the KAryNode.
+        Count the occupied child positions.
+
+        Returns
+        -------
+        int
+            Number of children.
         """
         return sum(child is not None for child in self.children)
 
     @property
     def is_full(self) -> bool:
         """
-        Return True if the KAryNode has k children.
+        Check whether all child positions are occupied.
+
+        Returns
+        -------
+        bool
+            True if the node has k children.
         """
-        return self.num_children == self.k
+        return all(child is not None for child in self.children)
 
     @property
     def is_leaf(self) -> bool:
         """
-        Return True if the KAryNode has no children.
+        Check whether the node is a leaf.
+
+        Returns
+        -------
+        bool
+            True if every child position is empty.
         """
-        return self.num_children == 0
+        return not any(child is not None for child in self.children)
 
     @property
     def child_index(self) -> int | None:
         """
-        Return the index of this KAryNode in its parent's children list.
+        Locate this node in its parent's child list.
 
-        Returns None if the KAryNode has no parent.
+        Returns
+        -------
+        int | None
+            Zero-based position, or None if the node has no parent.
         """
         if self.parent is None:
             return None
@@ -122,49 +144,65 @@ class KAryNode(Node):
 
     def set_routing_keys(self, routing_keys: Iterable[float]) -> None:
         """
-        Set the routing keys for the KAryNode.
+        Sort and store at most k - 1 routing elements.
 
         Parameters
         ----------
         routing_keys : Iterable[float]
-            The routing keys to set.
+            Routing elements to store in increasing order.
+
+        Raises
+        ------
+        ValueError
+            More than k - 1 routing elements were supplied.
         """
-        self.routing_keys = sorted(routing_keys)
+        keys = sorted(routing_keys)
+        if len(keys) >= self.k:
+            raise ValueError("Too many routing keys")
+        self.routing_keys = keys
 
     def child_index_for(self, key: int) -> int:
         """
-        Return the index of the child that should be followed for the given key.
+        Find the child position for a search key.
 
         Parameters
         ----------
         key : int
-            The key to determine the child index for.
+            Identifier to locate.
 
         Returns
         -------
         int
-            The index of the child to follow.
+            Number of separators less than or equal to the key.
         """
         return bisect_right(self.routing_keys, key)
 
     def set_child(self, index: int, child: KAryNode | None) -> None:
         """
-        Set the child at the specified index.
+        Replace one child and update the affected parent references.
 
         Parameters
         ----------
         index : int
-            The index at which to set the child (0 to k-1).
+            Zero-based child position, from 0 to k - 1.
         child : KAryNode | None
-            The child node to set at the specified index.
+            Child to attach, or None to clear the position.
+
+        Raises
+        ------
+        IndexError
+            The index is outside the child array.
+
+        Notes
+        -----
+        When moving a child between parents, the caller must also replace the
+        link from the old parent.
         """
         if not 0 <= index < self.k:
             raise IndexError("child index out of range")
-
         previous = self.children[index]
         if previous is not None and previous is not child and previous.parent is self:
             previous.parent = None
-
         self.children[index] = child
         if child is not None:
             child.parent = self

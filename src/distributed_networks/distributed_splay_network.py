@@ -1,67 +1,48 @@
-"""
-Class for a distributed self-adjusting binary search tree network.
-"""
+"""Round-based simulation of binary DiSplayNet."""
 
 from __future__ import annotations
 
 from collections.abc import Iterable
 from typing import Literal
 
-from src.data_structures import BinarySplayTree
-from src.distributed_networks.distributed_network import DistributedNetworkMixin
-from src.nodes import DistributedBinaryNode
+from ..data_structures.binary_splay_tree import BinarySplayTree
+from ..nodes.distributed_binary_node import DistributedBinaryNode
+from .distributed_network import DistributedNetworkMixin
 
 
 class DistributedBinarySplayTreeNetwork(DistributedNetworkMixin, BinarySplayTree):
     """
-    Class representing a distributed, concurrent splay tree network.
-
-    After initialization, all keys are inserted and the request sequence is
-    processed round by round.
+    Process binary communication requests using disjoint rotation clusters.
 
     Parameters
     ----------
     node_keys : Iterable[int], default=()
-        The keys to insert into the network.
+        Unique identifiers from 0 to n - 1.
     request_seq : Iterable[tuple[int, int]], default=()
-        Requests represented as sender and receiver key pairs.
-    insertion_strategy : Literal["fixed", "random"], default="random"
-        The strategy for inserting keys into the network.
-    seed : int | None, default=None
-        The random seed used when insertion_strategy is "random".
+        Pairs of distinct existing identifiers in arrival order.
+    insertion_strategy : {"fixed", "random"}, default="random"
+        Use the supplied insertion order or a shuffled copy.
+    seed : int or None, default=None
+        Seed used to reproduce the initial topology.
 
     Attributes
     ----------
-    root : DistributedBinaryNode | None
-        The root node of the network.
-    request_seq : list[tuple[int, int]]
-        The requests processed during initialization.
-    total_communication_cost : int
-        Total work performed by rotations and communication.
-    cumulative_communication_costs : list[int]
-        Cumulative work after each request.
+    root : DistributedBinaryNode or None
+        Root after the last round.
     rounds : int
-        Number of rounds needed to serve all requests.
-    active_requests_per_round : list[int]
-        Requests active at the start of each round.
-    progressed_requests_per_round : list[int]
-        Requests that progressed in each round.
-    total_rotations : int
-        Total number of rotations performed.
+        Number of simulated rounds.
+    total_communication_cost : int
+        Combined communication and rotation units, as in the original API.
+    total_steps : int
+        Number of single or double restructuring steps.
 
-    Methods
-    -------
-    _insert(key)
-        Insert a key and update subtree bounds.
-    _rotate_left(node)
-        Perform a left rotation and refresh bounds.
-    _rotate_right(node)
-        Perform a right rotation and refresh bounds.
-    _step(node, other, lca)
-        Perform one step toward the lowest common ancestor.
+    Notes
+    -----
+    See DistributedNetworkMixin for request histories and per-round metrics.
+    Binary clusters reserve the nodes that own the modified child links.
     """
 
-    node_class: type[DistributedBinaryNode] = DistributedBinaryNode
+    node_class = DistributedBinaryNode
 
     def __init__(
         self,
@@ -70,32 +51,26 @@ class DistributedBinarySplayTreeNetwork(DistributedNetworkMixin, BinarySplayTree
         insertion_strategy: Literal["fixed", "random"] = "random",
         seed: int | None = None,
     ) -> None:
-        """
-        Initialize a new distributed binary splay network.
-        """
-        self.request_seq: list[tuple[int, int]] = list(request_seq)
-
+        """Build the tree and run the simulation to completion."""
+        self.request_seq = list(request_seq)
         super().__init__(
-            node_keys=node_keys,
-            insertion_strategy=insertion_strategy,
-            seed=seed,
+            node_keys=node_keys, insertion_strategy=insertion_strategy, seed=seed
         )
-        
         self._run_requests()
 
     def _insert(self, key: int) -> DistributedBinaryNode:
         """
-        Insert a key and update subtree bounds on its path to the root.
+        Insert a new leaf and refresh bounds up to the root.
 
         Parameters
         ----------
         key : int
-            The key to insert.
+            New identifier.
 
         Returns
         -------
         DistributedBinaryNode
-            The node corresponding to the inserted key.
+            The inserted node.
         """
         node = super()._insert(key)
         ancestor = node
@@ -105,86 +80,49 @@ class DistributedBinarySplayTreeNetwork(DistributedNetworkMixin, BinarySplayTree
         return node
 
     @staticmethod
-    def _search_child(
-        node: DistributedBinaryNode,
-        key: int,
-    ) -> DistributedBinaryNode | None:
+    def _search_child(node: DistributedBinaryNode, key: int) -> DistributedBinaryNode | None:
+        """Choose the next child after excluding an exact match."""
         return node.left if key < node.key else node.right
 
-    def _rotate_left(self, node: DistributedBinaryNode) -> None:
-        """
-        Perform a left rotation on the given node and update the subtree bounds.
-
-        Parameters
-        ----------
-        node : DistributedBinaryNode
-            The node to rotate left.
-        """
-        super()._rotate_left(node)
-        self._update_rotated_bounds(node)
-
-    def _rotate_right(self, node: DistributedBinaryNode) -> None:
-        """
-        Perform a right rotation on the given node and update the subtree bounds.
-
-        Parameters
-        ----------
-        node : DistributedBinaryNode
-            The node to rotate right.
-        """
-        super()._rotate_right(node)
-        self._update_rotated_bounds(node)
+    @staticmethod
+    def _subtree_contains(node: DistributedBinaryNode, key: int) -> bool:
+        """Check membership of an existing identifier using the BST bounds."""
+        return node.smallest <= key <= node.largest
 
     @staticmethod
     def _update_rotated_bounds(node: DistributedBinaryNode) -> None:
-        """
-        Refresh the bounds of a rotated node and of the node that replaced it.
-
-        Parameters
-        ----------
-        node : DistributedBinaryNode
-            The node that was rotated.
-        """
+        """Refresh the demoted node before its new parent."""
         node.update_subtree_bounds()
         if node.parent is not None:
             node.parent.update_subtree_bounds()
 
-    @staticmethod
-    def _subtree_contains(node: DistributedBinaryNode, key: int) -> bool:
+    def _rotate_left(self, node: DistributedBinaryNode) -> None:
+        """Promote the right child and update the two affected ranges."""
+        super()._rotate_left(node)
+        self._update_rotated_bounds(node)
+
+    def _rotate_right(self, node: DistributedBinaryNode) -> None:
+        """Promote the left child and update the two affected ranges."""
+        super()._rotate_right(node)
+        self._update_rotated_bounds(node)
+
+    def _rotate_up(self, node: DistributedBinaryNode) -> None:
+        """Rotate a non-root node above its parent."""
+        if node.is_left_child:
+            self._rotate_right(node.parent)
+        else:
+            self._rotate_left(node.parent)
+
+    def _step(self, node, other, lca) -> None:
         """
-        Return True if the key lies in the node's subtree key range.
+        Perform one authorized binary restructuring step.
 
         Parameters
         ----------
-        node : DistributedBinaryNode
-            The node whose subtree is to be checked.
-        key : int
-            The key to check.
-
-        Returns
-        -------
-        bool
-            True if the key lies in the node's subtree key range, False otherwise.
-        """
-        return node.smallest <= key <= node.largest
-
-    def _step(
-        self,
-        node: DistributedBinaryNode,
-        other: DistributedBinaryNode,
-        lca: DistributedBinaryNode,
-    ) -> None:
-        """
-        Perform a zig, zig-zig, or zig-zag step toward the LCA.
-
-        Parameters
-        ----------
-        node : DistributedBinaryNode
-            The node being moved.
-        other : DistributedBinaryNode
-            The other endpoint of the step.
+        node, other : DistributedBinaryNode
+            Climbing endpoint and its communication partner.
         lca : DistributedBinaryNode
-            The lowest common ancestor of the two nodes.
+            Lowest common ancestor at proposal time.
         """
         parent = node.parent
         if self._is_zig(node, other, lca):
@@ -195,17 +133,3 @@ class DistributedBinarySplayTreeNetwork(DistributedNetworkMixin, BinarySplayTree
         else:
             self._rotate_up(node)
             self._rotate_up(node)
-
-    def _rotate_up(self, node: DistributedBinaryNode) -> None:
-        """
-        Rotate node over its parent.
-
-        Parameters
-        ----------
-        node : DistributedBinaryNode
-            The node to rotate up.
-        """
-        if node.is_left_child:
-            self._rotate_right(node.parent)
-        else:
-            self._rotate_left(node.parent)

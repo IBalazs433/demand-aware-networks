@@ -1,6 +1,4 @@
-"""
-Class for BinarySplayTreeNetwork, a self-adjusting binary search tree network.
-"""
+"""Sequential binary SplayNet with separate communication and rotation costs."""
 
 from __future__ import annotations
 
@@ -13,47 +11,50 @@ from ..nodes import BinaryNode
 
 class BinarySplayTreeNetwork(BinarySplayTree):
     """
-    Class representing a self-adjusting binary search tree network.
-
-    After initialization, all keys are inserted and the request sequence is
-    processed.
+    Bring each pair of distinct endpoints together by double-splaying.
 
     Parameters
     ----------
     node_keys : Iterable[int], default=()
-        The keys to insert into the network.
+        Distinct identifiers from 0 to n - 1.
     request_seq : Iterable[tuple[int, int]], default=()
-        Requests represented as sender and receiver key pairs.
-    insertion_strategy : Literal["fixed", "random"], default="fixed"
-        The strategy for inserting keys into the network.
-    seed : int | None, default=None
-        The random seed used when insertion_strategy is "random".
+        Ordered sender and receiver pairs processed after construction.
+    insertion_strategy : {"fixed", "random"}, default="fixed"
+        Use the supplied insertion order or shuffle it before insertion.
+    seed : int or None, default=None
+        Seed used for random construction.
 
     Attributes
     ----------
-    root : BinaryNode | None
-        The root node of the network.
+    root : BinaryNode or None
+        Current network root.
     request_seq : list[tuple[int, int]]
-        The processed request sequence.
+        Requests supplied to the constructor.
     total_communication_cost : int
-        The total communication cost after processing all requests.
+        One unit per successful request between distinct endpoints.
     cumulative_communication_costs : list[int]
-        Cumulative communication cost after each request.
+        Running communication cost after each request.
     total_rotations : int
-        Total number of rotations performed during splay operations.
+        Number of individual rotations across both splays.
     cumulative_rotations : list[int]
-        Cumulative number of rotations after each request.
+        Running rotation count after each request.
 
     Methods
     -------
     _search(key)
-        Search for a key without changing the tree.
-    _request(sender_key, receiver_key)
-        Process one request and restructure the network.
+        Locate an endpoint without splaying it.
     _lca(key1, key2)
-        Return the lowest common ancestor of two keys.
+        Return the lowest common ancestor node.
     _splay_from_to(node, target)
-        Splay a node toward a target boundary.
+        Promote a node up to a specified parent boundary.
+    _request(sender_key, receiver_key)
+        Promote the sender, then make the receiver its child.
+
+    Notes
+    -----
+    Add the communication and rotation counters for the experimental
+    total cost. Even for adjacent endpoints, the sender is promoted
+    if the receiver was its parent.
     """
 
     def __init__(
@@ -63,163 +64,133 @@ class BinarySplayTreeNetwork(BinarySplayTree):
         insertion_strategy: Literal["fixed", "random"] = "fixed",
         seed: int | None = None,
     ) -> None:
-        """
-        Initialize a new binary splay tree network.
-        """
-        self.request_seq: list[tuple[int, int]] = list(request_seq)
-
+        """Build the initial BST and process requests sequentially."""
+        self.request_seq = list(request_seq)
         super().__init__(
-            node_keys=node_keys,
-            insertion_strategy=insertion_strategy,
-            seed=seed,
+            node_keys=node_keys, insertion_strategy=insertion_strategy, seed=seed
         )
-
-        self.total_communication_cost: int = 0
+        self.total_communication_cost = 0
         self.cumulative_communication_costs: list[int] = []
-        self.total_rotations: int = 0
-        self.cumulative_rotations: list[int] = []
-
-        for sender_key, receiver_key in self.request_seq:
-            self._request(sender_key, receiver_key)
+        for sender, receiver in self.request_seq:
+            self._request(sender, receiver)
 
     def _search(self, key: int) -> BinaryNode | None:
         """
-        Return the node containing a key, or None if it is absent.
+        Locate an endpoint without changing the tree or cost counters.
 
         Parameters
         ----------
         key : int
-            The key to search for.
+            Identifier to locate.
 
         Returns
         -------
-        BinaryNode | None
-            The node containing the key, or None if it is absent.
+        BinaryNode or None
+            Matching node, or None if absent.
         """
-        current_node = self.root
-
-        while current_node is not None:
-            if current_node.key == key:
-                break
-            if key < current_node.key:
-                current_node = current_node.left
-            else:
-                current_node = current_node.right
-
-        return current_node
-
-    def _request(
-        self,
-        sender_key: int,
-        receiver_key: int,
-    ) -> tuple[BinaryNode | None, BinaryNode | None]:
-        """
-        Process one request and return the sender and receiver nodes.
-        
-        Parameters
-        ----------
-        sender_key : int
-            The key of the sender node.
-        receiver_key : int
-            The key of the receiver node.
-        
-        Returns
-        -------
-        tuple[BinaryNode | None, BinaryNode | None]
-            The sender and receiver nodes.
-        """
-        sender_node = self._search(sender_key)
-        receiver_node = self._search(receiver_key)
-
-        if sender_node is None or receiver_node is None:
-            self.cumulative_communication_costs.append(self.total_communication_cost)
-            self.cumulative_rotations.append(self.total_rotations)
-            return sender_node, receiver_node
-
-        lca_node = self._lca(sender_key, receiver_key)
-        if lca_node is None:
-            self.cumulative_communication_costs.append(self.total_communication_cost)
-            self.cumulative_rotations.append(self.total_rotations)
-            return sender_node, receiver_node
-
-        self._splay_from_to(sender_node, lca_node.parent)
-        self._splay_from_to(receiver_node, sender_node)
-        
-        self.total_communication_cost += 1  # One for the request itself
-        self.cumulative_communication_costs.append(self.total_communication_cost)
-        self.cumulative_rotations.append(self.total_rotations)
-
-        return sender_node, receiver_node
+        node = self.root
+        while node is not None and node.key != key:
+            node = node.left if key < node.key else node.right
+        return node
 
     def _lca(self, key1: int, key2: int) -> BinaryNode | None:
         """
-        Return the lowest common ancestor of two keys, or None if the tree is empty.
+        Locate the lowest common ancestor of two present keys.
 
         Parameters
         ----------
-        key1 : int
-            The first key.
-        key2 : int
-            The second key.
+        key1, key2 : int
+            Endpoint identifiers.
 
         Returns
         -------
-        BinaryNode | None
-            The lowest common ancestor node, or None if the tree is empty.
+        BinaryNode or None
+            First node on the common search path lying in the closed
+            key interval, or None if the path ends before reaching it.
         """
-        current_node = self.root
+        lo, hi = sorted((key1, key2))
+        node = self.root
+        while node is not None and not lo <= node.key <= hi:
+            node = node.left if hi < node.key else node.right
+        return node
 
-        while current_node:
-            if key1 < current_node.key and key2 < current_node.key:
-                current_node = current_node.left
-            elif key1 > current_node.key and key2 > current_node.key:
-                current_node = current_node.right
-            else:
-                break
-            
-        return current_node
-
-    def _splay_from_to(
-        self,
-        node: BinaryNode | None,
-        target: BinaryNode | None,
-    ) -> None:
+    def _request(
+        self, sender_key: int, receiver_key: int
+    ) -> tuple[BinaryNode | None, BinaryNode | None]:
         """
-        Splay node toward target without rotating past the target's
-        subtree boundary.
+        Serve a request within the subtree rooted at the original LCA.
 
         Parameters
         ----------
-        node : BinaryNode | None
-            The node to be splayed.
-        target : BinaryNode | None
-            The node whose child node should become, or None for the root.
-        """
-        if node is None:
-            return
+        sender_key, receiver_key : int
+            Sender and receiver identifiers, respectively.
 
-        while target not in (node, node.parent):
-            if node.parent is None:
-                break
-            if target is not None and node.parent.parent == target:
+        Returns
+        -------
+        tuple[BinaryNode or None, BinaryNode or None]
+            Located endpoints in request order. Missing endpoints appear
+            as None.
+
+        Notes
+        -----
+        The sender replaces the LCA. The receiver then becomes a child
+        of the sender. A self-request or missing endpoint costs zero
+        and leaves the topology unchanged. Both histories advance once.
+        """
+        sender = self._search(sender_key)
+        receiver = self._search(receiver_key)
+        if sender is not None and receiver is not None and sender is not receiver:
+            lca = self._lca(sender_key, receiver_key)
+            if lca is None:
+                raise RuntimeError("Present endpoints must have a common ancestor")
+            self._splay_from_to(sender, lca.parent)
+            self._splay_from_to(receiver, sender)
+            self.total_communication_cost += 1
+
+        self.cumulative_communication_costs.append(self.total_communication_cost)
+        self.cumulative_rotations.append(self.total_rotations)
+        return sender, receiver
+
+    def _splay_from_to(
+        self, node: BinaryNode | None, target: BinaryNode | None
+    ) -> None:
+        """
+        Promote a node until its parent is the target.
+
+        Parameters
+        ----------
+        node : BinaryNode or None
+            Node to promote. None or the target itself requires no work.
+        target : BinaryNode or None
+            Ancestor that stays above the rebuilt subtree, or None to
+            promote the node to the network root.
+
+        Notes
+        -----
+        If the grandparent is the target, a single rotation finishes
+        the splay. A double rotation would cross the boundary.
+        """
+        if node is None or node is target:
+            return
+        while node.parent is not target:
+            parent = node.parent
+            if parent is None:
+                raise ValueError("target must be an ancestor of node")
+            grandparent = parent.parent
+            if grandparent is target or grandparent is None:
                 if node.is_left_child:
-                    self._rotate_right(node.parent)
+                    self._rotate_right(parent)
                 else:
-                    self._rotate_left(node.parent)
-            elif node.parent.parent is None:
-                if node.is_left_child:
-                    self._rotate_right(node.parent)
-                else:
-                    self._rotate_left(node.parent)
-            elif node.is_left_child and node.parent.is_left_child:
-                self._rotate_right(node.parent.parent)
-                self._rotate_right(node.parent)
-            elif node.is_right_child and node.parent.is_right_child:
-                self._rotate_left(node.parent.parent)
-                self._rotate_left(node.parent)
-            elif node.is_right_child and node.parent.is_left_child:
-                self._rotate_left(node.parent)
-                self._rotate_right(node.parent)
-            else: # node is left child and parent is right child
-                self._rotate_right(node.parent)
-                self._rotate_left(node.parent)
+                    self._rotate_left(parent)
+            elif node.is_left_child and parent.is_left_child:
+                self._rotate_right(grandparent)
+                self._rotate_right(parent)
+            elif node.is_right_child and parent.is_right_child:
+                self._rotate_left(grandparent)
+                self._rotate_left(parent)
+            elif node.is_left_child:
+                self._rotate_right(parent)
+                self._rotate_left(grandparent)
+            else:
+                self._rotate_left(parent)
+                self._rotate_right(grandparent)

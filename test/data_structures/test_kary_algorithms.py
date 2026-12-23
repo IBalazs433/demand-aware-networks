@@ -268,9 +268,10 @@ def test_empty_kary_search_tree_inputs_are_handled_consistently():
     assert fixed_tree.cumulative_search_costs == []
 
 
-def test_kary_search_tree_rejects_invalid_arity():
-    with pytest.raises(ValueError, match="k must be at least 1"):
-        KArySearchTree([1, 2], k=0)
+@pytest.mark.parametrize("k", [0, 1])
+def test_kary_search_tree_rejects_invalid_arity(k):
+    with pytest.raises(ValueError, match="k must be at least 2"):
+        KArySearchTree([1, 2], k=k)
 
 
 @pytest.mark.parametrize("k", [2, 3, 4, 5])

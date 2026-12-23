@@ -1,68 +1,67 @@
-"""
-Class for k-ary splay tree networks.
-"""
+"""Sequential k-ary SplayNet."""
 
 from __future__ import annotations
 
 from collections.abc import Iterable
 from typing import Literal
 
-from ..data_structures import KArySplayTree, SplitChoice, TreeChoices
-from ..nodes import KAryNode
+from ..data_structures.kary_search_tree import SplitChoice, TreeChoices
+from ..data_structures.kary_splay_tree import KArySplayTree
+from ..nodes.kary_node import KAryNode
 
 
 class KArySplayTreeNetwork(KArySplayTree):
     """
-    Class representing a self-adjusting k-ary splay tree network.
-
-    After initialization, all keys are inserted and the request sequence is
-    processed.
-
-    Each successful request restructures the tree so the sender is above the
-    lowest common ancestor and the receiver becomes a direct child.
+    Bring each pair of distinct endpoints together by double-splaying.
 
     Parameters
     ----------
     node_keys : Iterable[int], default=()
-        The keys to insert into the network.
+        Distinct identifiers from 0 to n - 1.
     request_seq : Iterable[tuple[int, int]], default=()
-        Requests represented as sender and receiver key pairs.
+        Ordered pairs of existing sender and receiver identifiers.
     k : int, default=3
-        The maximum number of children per node.
-    insertion_strategy : Literal["fixed", "random"], default="random"
-        The strategy for building the initial network.
-    seed : int | None, default=None
-        The random seed used when insertion_strategy is "random".
-    tree_choice : TreeChoices | None, default=None
-        Dynamic-programming choices for fixed construction.
-    split_choice : SplitChoice | None, default=None
-        Dynamic-programming split choices for fixed construction.
+        Maximum number of children per node, at least two.
+    insertion_strategy : {"fixed", "random"}, default="random"
+        Reconstruct a tree from DP choices or sample random partitions.
+    seed : int or None, default=None
+        Seed used for random construction.
+    tree_choice : TreeChoices or None, default=None
+        Root indices and child counts required for fixed construction.
+    split_choice : SplitChoice or None, default=None
+        Forest split positions required for fixed construction.
 
     Attributes
     ----------
-    root : KAryNode | None
-        The root node of the network.
+    root : KAryNode or None
+        Root of the network, or None for an empty tree.
     request_seq : list[tuple[int, int]]
-        The processed request sequence.
+        Requests supplied to the constructor.
     total_communication_cost : int
-        Total communication and restructuring cost.
+        One unit per successful request between distinct endpoints.
     cumulative_communication_costs : list[int]
-        Cumulative communication cost after each request.
+        Running communication cost after each request.
     total_rotations : int
-        Total number of k-ary splay rebuilds.
+        One rotation unit per semi-splay and two per full splay.
     cumulative_rotations : list[int]
-        Cumulative rebuild counts after each request.
+        Running rotation count after each request.
 
     Methods
     -------
     _search(key)
-        Search for a key without restructuring.
-    _request(sender_key, receiver_key)
-        Process one request and restructure the network.
+        Locate an endpoint without restructuring.
     _lca(key1, key2)
-        Return the lowest common ancestor of two keys.
+        Return the current lowest common ancestor.
     _splay_from_to(node, target)
-        Splay a node until it is the target's child.
+        Promote a node up to a parent boundary.
+    _request(sender_key, receiver_key)
+        Promote the sender and then the receiver.
+
+    Notes
+    -----
+    Communication and restructuring are recorded separately. Add
+    total_communication_cost and total_rotations for the experimental
+    total cost. The inherited search counters exclude endpoint lookups.
     """
 
     def __init__(
@@ -75,14 +74,8 @@ class KArySplayTreeNetwork(KArySplayTree):
         tree_choice: TreeChoices | None = None,
         split_choice: SplitChoice | None = None,
     ) -> None:
-        """
-        Initialize a new k-ary splay tree network.
-        """
-        self.request_seq: list[tuple[int, int]] = list(request_seq)
-
-        if k < 1:
-            raise ValueError("k must be at least 1")
-
+        """Build the network before serving requests in input order."""
+        self.request_seq = list(request_seq)
         super().__init__(
             node_keys=node_keys,
             k=k,
@@ -91,131 +84,134 @@ class KArySplayTreeNetwork(KArySplayTree):
             tree_choice=tree_choice,
             split_choice=split_choice,
         )
-
-        self.total_communication_cost: int = 0
+        self.total_communication_cost = 0
         self.cumulative_communication_costs: list[int] = []
-        self.total_rotations: int = 0
-        self.cumulative_rotations: list[int] = []
-
-        for sender_key, receiver_key in self.request_seq:
-            self._request(sender_key, receiver_key)
+        for sender, receiver in self.request_seq:
+            self._request(sender, receiver)
 
     def _search(self, key: int) -> KAryNode | None:
         """
-        Return the node containing a key without restructuring.
+        Locate a node without changing the topology or counters.
 
         Parameters
         ----------
         key : int
-            The key to search for.
+            Identifier to locate.
 
         Returns
         -------
-        KAryNode | None
-            The node containing the key, or None if not found.
+        KAryNode or None
+            Matching node, or None if absent.
         """
-        current_node = self.root
+        node = self.root
+        while node is not None and node.key != key:
+            node = node.children[node.child_index_for(key)]
+        return node
 
-        while current_node is not None:
-            if current_node.key == key:
-                return current_node
-            current_node = current_node.children[current_node.child_index_for(key)]
+    @staticmethod
+    def _common_ancestor(first: KAryNode, second: KAryNode) -> KAryNode:
+        """
+        Find the first shared ancestor using two parent chains.
 
-        return None
-    
+        Parameters
+        ----------
+        first, second : KAryNode
+            Located endpoints in the same tree.
+
+        Returns
+        -------
+        KAryNode
+            Lowest common ancestor, possibly one of the endpoints.
+
+        Notes
+        -----
+        Each pointer follows both chains in opposite order. Switching
+        chains after passing the root compensates for unequal depths.
+        The traversal uses constant auxiliary space.
+        """
+        a, b = first, second
+        while a is not b:
+            a = a.parent if a is not None else second
+            b = b.parent if b is not None else first
+        if a is None:
+            raise ValueError("Endpoints belong to different trees")
+        return a
+
+    def _lca(self, key1: int, key2: int) -> KAryNode | None:
+        """
+        Find the LCA without changing the network.
+
+        Parameters
+        ----------
+        key1, key2 : int
+            Endpoint identifiers.
+
+        Returns
+        -------
+        KAryNode or None
+            Lowest common ancestor, or None if either key is missing.
+        """
+        first, second = self._search(key1), self._search(key2)
+        if first is None or second is None:
+            return None
+        return self._common_ancestor(first, second)
+
     def _request(
-        self,
-        sender_key: int,
-        receiver_key: int,
+        self, sender_key: int, receiver_key: int
     ) -> tuple[KAryNode | None, KAryNode | None]:
         """
-        Process one request and return the sender and receiver nodes.
+        Move the sender into the original LCA position and the receiver
+        directly below the sender.
 
         Parameters
         ----------
-        sender_key : int
-            The key of the sender node.
-        receiver_key : int
-            The key of the receiver node.
+        sender_key, receiver_key : int
+            Sender and receiver identifiers, respectively.
 
         Returns
         -------
-        tuple[KAryNode | None, KAryNode | None]
-            The sender and receiver nodes.
+        tuple[KAryNode or None, KAryNode or None]
+            Located nodes in request order. Missing nodes appear as None.
+
+        Notes
+        -----
+        A self-request or missing endpoint costs zero and leaves the
+        topology unchanged. Each call advances both cumulative histories.
         """
-        lca_node = self._lca(sender_key, receiver_key)
-        sender_node = self._search(sender_key)
-        receiver_node = self._search(receiver_key)
-
-        if lca_node is None or sender_node is None or receiver_node is None:
-            self.cumulative_communication_costs.append(self.total_communication_cost)
-            self.cumulative_rotations.append(self.total_rotations)
-            return sender_node, receiver_node
-
-        self._splay_from_to(sender_node, lca_node.parent)
-        self._splay_from_to(receiver_node, sender_node)
-
-        self.total_communication_cost += 1 
+        sender = self._search(sender_key)
+        receiver = self._search(receiver_key)
+        if sender is not None and receiver is not None and sender is not receiver:
+            ancestor = self._common_ancestor(sender, receiver)
+            self._splay_from_to(sender, ancestor.parent)
+            self._splay_from_to(receiver, sender)
+            self.total_communication_cost += 1
         self.cumulative_communication_costs.append(self.total_communication_cost)
         self.cumulative_rotations.append(self.total_rotations)
-
-        return sender_node, receiver_node
-
-    def _lca(
-        self,
-        key1: int,
-        key2: int,
-    ) -> KAryNode | None:
-        """
-        Return the lowest common ancestor without restructuring.
-
-        Parameters
-        ----------
-        key1 : int
-            The first key.
-        key2 : int
-            The second key.
-
-        Returns
-        -------
-        KAryNode | None
-            The lowest common ancestor node, or None if either key is absent.
-        """
-        node1 = self._search(key1)
-        node2 = self._search(key2)
-        if node1 is None or node2 is None:
-            return None
-
-        ancestors = set()
-        current_node = node1
-        while current_node is not None:
-            ancestors.add(current_node)
-            current_node = current_node.parent
-
-        current_node = node2
-        while current_node not in ancestors:
-            current_node = current_node.parent
-
-        return current_node
+        return sender, receiver
 
     def _splay_from_to(
-        self,
-        node: KAryNode | None,
-        target: KAryNode | None,
+        self, node: KAryNode | None, target: KAryNode | None
     ) -> None:
         """
-        Splay node until it is the target's child.
+        Promote a node until its parent is the target.
 
         Parameters
         ----------
-        node : KAryNode | None
-            The node to splay.
-        target : KAryNode | None
-            The target node that should become the parent of node.
+        node : KAryNode or None
+            Endpoint to promote. None or the target itself requires no work.
+        target : KAryNode or None
+            Ancestor above the rebuilt subtree, or None for a root splay.
+
+        Notes
+        -----
+        Use a semi-splay when a single promotion remains. A full splay
+        would otherwise move the endpoint past the requested boundary.
         """
+        if node is None or node is target:
+            return
         while node.parent is not target:
             if node.parent is None:
-                raise ValueError("The target is not an ancestor of the node.")
+                raise ValueError("target must be an ancestor of node")
             if node.parent.parent is target:
                 self._k_semi_splay(node)
             else:

@@ -1,6 +1,4 @@
-"""
-Class representing a distributed k-ary node with a distributed request state.
-"""
+"""Distributed k-ary node with downward routing."""
 
 from __future__ import annotations
 
@@ -12,98 +10,65 @@ from .kary_node import KAryNode
 
 class DistributedKAryNode(KAryNode):
     """
-    Class representing a distributed k-ary node with a distributed request state.
+    Store an endpoint role alongside the routing array of a k-ary node.
 
     Parameters
     ----------
     key : int
-        The identifier of the node.
+        Unique identifier of the node.
     k : int
-        The maximum number of children the node can have.
+        Maximum number of children, at least two.
     routing_keys : Iterable[float], default=()
-        The routing keys for the node.
+        Separators used to select child positions.
 
     Attributes
     ----------
-    _key : int
-        The identifier of the node.
-    k : int
-        The maximum number of children the node can have.
-    routing_keys : list[float]
-        The routing keys for the node.
-    parent : DistributedKAryNode | None
-        The parent of the node.
-    children : list[DistributedKAryNode | None]
-        The children of the node.
+    parent : DistributedKAryNode or None
+        Parent reference, or None for a root.
+    children : list of DistributedKAryNode or None
+        Ordered child positions inherited from KAryNode.
     state : NodeState
-        The current state of the node.
-
-    Properties
-    ----------
-    key : int
-        The key of the node.
-    parent : DistributedKAryNode | None
-        The parent of the node.
-    num_children : int
-        The number of non-None children of the node.
-    is_full : bool
-        Whether the node has k children.
-    is_leaf : bool
-        Whether the node has no children.
-    child_index : int | None
-        The index of this node in its parent's children list.
+        Endpoint role, initially passive.
 
     Methods
     -------
-    set_routing_keys(routing_keys)
-        Set the routing keys for the node.
-    child_index_for(key)
-        Return the index of the child for the given key.
-    set_child(index, child)
-        Set the child at the specified index.
     routes_to(key)
-        Return True if routing from this node reaches the node with the given key.
+        Determine whether the subtree contains an identifier.
     """
 
     def __init__(
-        self,
-        key: int,
-        k: int,
-        routing_keys: Iterable[float] = (),
+        self, key: int, k: int, routing_keys: Iterable[float] = ()
     ) -> None:
-        """
-        Initialize a new distributed k-ary node.
-        """
+        """Initialize a passive node with empty child positions."""
         super().__init__(key, k, routing_keys=routing_keys)
-        self.children: list[DistributedKAryNode | None] = [None] * k
-        self.state: NodeState = NodeState.PASSIVE
+        self.state = NodeState.PASSIVE
 
     def __repr__(self) -> str:
-        """
-        Return a string representation of the node.
-        """
-        return (
-            f"DistributedKAryNode(key={self.key}, "
-            f"routing_keys={self.routing_keys})"
-        )
+        """Return the identifier and current routing array."""
+        return f"DistributedKAryNode(key={self.key}, routing_keys={self.routing_keys})"
 
     def routes_to(self, key: float) -> bool:
         """
-        Return True if routing from this node reaches the node with the given key.
+        Follow child links from this node without changing the topology.
 
         Parameters
         ----------
         key : float
-            The key to check routing for.
+            Identifier to locate.
 
         Returns
         -------
         bool
-            True if routing from this node reaches the node with the given key, False otherwise.
+            True if the search encounters the identifier before an empty slot.
+
+        Notes
+        -----
+        In a non-routing-based tree, a subtree can contain identifiers on
+        both sides of an ancestor's key. Extrema alone cannot decide membership.
         """
-        current_node: DistributedKAryNode | None = self
-        while current_node is not None:
-            if current_node.key == key:
+        node = self
+        while node is not None:
+            if node.key == key:
                 return True
-            current_node = current_node.children[current_node.child_index_for(key)]
+            node = node.children[node.child_index_for(key)]
         return False

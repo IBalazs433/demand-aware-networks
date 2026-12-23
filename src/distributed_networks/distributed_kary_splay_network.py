@@ -1,58 +1,58 @@
-"""
-Class for a distributed concurrent k-ary self-adjusting network.
-"""
+"""Round-based simulation of distributed k-ary SplayNet."""
 
 from __future__ import annotations
 
 from collections.abc import Iterable
 from typing import Literal
 
-from src.data_structures import KArySplayTree, SplitChoice, TreeChoices
-from src.distributed_networks.distributed_network import DistributedNetworkMixin
-from src.nodes import DistributedKAryNode
+from ..data_structures.kary_search_tree import SplitChoice, TreeChoices
+from ..data_structures.kary_splay_tree import KArySplayTree
+from ..nodes.distributed_kary_node import DistributedKAryNode
+from .distributed_network import DistributedNetworkMixin
 
 
 class DistributedKArySplayTreeNetwork(DistributedNetworkMixin, KArySplayTree):
     """
-    Class for a distributed concurrent k-ary self-adjusting network.
+    Simulate concurrent semi-splays and full splays on a k-ary tree.
 
     Parameters
     ----------
     node_keys : Iterable[int], default=()
-        The keys to insert into the network.
+        Unique identifiers from 0 to n - 1.
     request_seq : Iterable[tuple[int, int]], default=()
-        Requests represented as sender and receiver key pairs.
+        Ordered pairs of distinct existing identifiers.
     k : int, default=3
-        The maximum number of children per node.
-    insertion_strategy : Literal["fixed", "random"], default="random"
-        The strategy for constructing the initial network.
-    seed : int | None, default=None
-        The random seed used when insertion_strategy is "random".
-    tree_choice : TreeChoices | None, default=None
-        Dynamic-programming choices for fixed construction.
-    split_choice : SplitChoice | None, default=None
-        Dynamic-programming split choices for fixed construction.
+        Maximum number of children per node, at least two.
+    insertion_strategy : {"fixed", "random"}, default="random"
+        Reconstruct a topology from DP choices or sample random partitions.
+    seed : int or None, default=None
+        Seed used for random construction.
+    tree_choice, split_choice : TreeChoices, SplitChoice, optional
+        Root and partition tables required for fixed construction.
+    cluster_policy : {"extended", "path"}, default="extended"
+        Reserve all external child roots as in Chapter 5, or use the
+        original path-only scheduler for comparison.
 
     Attributes
     ----------
-    request_seq : list[tuple[int, int]]
-        The sequence of requests to process.
+    root : DistributedKAryNode or None
+        Current root of the network.
+    total_rotations : int
+        One unit per semi-splay and two per full splay.
+    total_communication_cost : int
+        Combined communication and rotation units, as in the original API.
+    total_steps : int
+        Number of authorized rebuilds, each counted once.
     rounds : int
-        The number of rounds needed to serve all requests.
-    node_class : type[DistributedKAryNode]
-        The class used for network nodes.
+        Elapsed simulation rounds.
 
-    Methods
-    -------
-    _search_child(node, key)
-        Return the child used to reach a key.
-    _subtree_contains(node, key)
-        Return whether routing reaches a key in the subtree.
-    _step(node, other, lca)
-        Perform one distributed k-ary splay step.
+    Notes
+    -----
+    The scheduler and its counters are documented in DistributedNetworkMixin.
+    It selects proposals centrally and does not simulate message latency.
     """
 
-    node_class: type[DistributedKAryNode] = DistributedKAryNode
+    node_class = DistributedKAryNode
 
     def __init__(
         self,
@@ -63,80 +63,69 @@ class DistributedKArySplayTreeNetwork(DistributedNetworkMixin, KArySplayTree):
         seed: int | None = None,
         tree_choice: TreeChoices | None = None,
         split_choice: SplitChoice | None = None,
+        *,
+        cluster_policy: Literal["extended", "path"] = "extended",
     ) -> None:
-        """
-        Initialize a new distributed k-ary splay network.
-        """
-        if k < 1:
-            raise ValueError("k must be at least 1")
-
-        self.request_seq: list[tuple[int, int]] = list(request_seq)
+        """Construct the initial tree and process all requests."""
+        if cluster_policy not in ("extended", "path"):
+            raise ValueError("cluster_policy must be 'extended' or 'path'")
+        self.cluster_policy = cluster_policy
+        self.request_seq = list(request_seq)
         super().__init__(
-            node_keys, k=k, insertion_strategy=insertion_strategy, seed=seed,
-            tree_choice=tree_choice, split_choice=split_choice,
+            node_keys=node_keys, k=k, insertion_strategy=insertion_strategy,
+            seed=seed, tree_choice=tree_choice, split_choice=split_choice,
         )
         self._run_requests()
 
     @staticmethod
-    def _search_child(
-        node: DistributedKAryNode,
-        key: int,
-    ) -> DistributedKAryNode | None:
-        """
-        Return the child that should be followed to reach a key.
-
-        Parameters
-        ----------
-        node : DistributedKAryNode
-            The node whose child is to be determined.
-        key : int
-            The key to locate in the subtree.
-        Returns
-        -------
-        DistributedKAryNode | None
-            The child node that should be followed.
-        """
+    def _search_child(node: DistributedKAryNode, key: int) -> DistributedKAryNode | None:
+        """Follow the child interval containing the requested key."""
         return node.children[node.child_index_for(key)]
 
     @staticmethod
-    def _subtree_contains(
-        node: DistributedKAryNode,
-        key: int,
-    ) -> bool:
+    def _subtree_contains(node: DistributedKAryNode, key: int) -> bool:
+        """Check membership by routing down from the subtree root."""
+        return node.routes_to(key)
+
+    def _cluster(self, node, other, lca) -> list[DistributedKAryNode]:
         """
-        Check whether routing reaches the key in the subtree.
+        Reserve the nodes needed for one k-ary rebuild.
 
         Parameters
         ----------
-        node : DistributedKAryNode
-            The root of the subtree to be checked.
-        key : int
-            The key to locate in the subtree.
+        node, other : DistributedKAryNode
+            Requester and its partner.
+        lca : DistributedKAryNode
+            Lowest common ancestor at the beginning of the round.
 
         Returns
         -------
-        bool
-            True if the subtree contains the key, False otherwise.
+        list of DistributedKAryNode
+            Rebuilt nodes and the parent above them, if present. The
+            extended policy also includes every external child root of
+            a rebuilt node, even if its parent ultimately stays the same.
         """
-        return node.routes_to(key)
+        path = super()._cluster(node, other, lca)
+        if self.cluster_policy == "path":
+            return path
+        size = 2 if self._is_zig(node, other, lca) else 3
+        core = path[:size]
+        external = [
+            child for member in core for child in member.children
+            if child is not None and child not in core
+        ]
+        return path + external
 
-    def _step(
-        self,
-        node: DistributedKAryNode,
-        other: DistributedKAryNode,
-        lca: DistributedKAryNode,
-    ) -> None:
+    def _step(self, node, other, lca) -> None:
         """
-        Perform one distributed k-ary splay step.
+        Execute the selected promotion without crossing a waiting endpoint.
 
         Parameters
         ----------
-        node : DistributedKAryNode
-            The node to be adjusted.
-        other : DistributedKAryNode
-            The other node involved in the operation.
+        node, other : DistributedKAryNode
+            Climbing endpoint and its partner.
         lca : DistributedKAryNode
-            The lowest common ancestor of the node and the other node.
+            Lowest common ancestor used to select the step.
         """
         if self._is_zig(node, other, lca):
             self._k_semi_splay(node)

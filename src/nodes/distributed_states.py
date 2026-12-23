@@ -1,24 +1,22 @@
-"""
-Enumerations for distributed node states.
-"""
+"""Endpoint roles in a synchronous round."""
 
 from enum import Enum
 
 
 class NodeState(Enum):
     """
-    Possible states of a node in a distributed network.
+    Describe the current role of a node in a paired request.
 
     Attributes
     ----------
     PASSIVE : NodeState
-        The node is idle and not participating in an operation.
+        No paired request. The node may still help another endpoint rotate.
     CLIMBING : NodeState
-        The node is moving toward a common ancestor.
+        A nonadjacent endpoint that can propose a restructuring step.
     WAITING : NodeState
-        The node is waiting for communication or synchronization.
+        The LCA of a nonadjacent pair, waiting for the other endpoint.
     COMMUNICATING : NodeState
-        The node is actively communicating with another node.
+        An endpoint that completed communication during this round.
     """
 
     PASSIVE = "passive"

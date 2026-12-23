@@ -54,14 +54,16 @@ def test_kary_node_rejects_out_of_range_child_index():
         node.set_child(3, KAryNode(2, k=3))
 
 
-def test_kary_node_requires_at_least_one_child():
-    with pytest.raises(ValueError, match="k must be at least 1"):
-        KAryNode(5, k=0)
+@pytest.mark.parametrize("k", [0, 1])
+def test_kary_node_requires_at_least_two_children(k):
+    with pytest.raises(ValueError, match="k must be at least 2"):
+        KAryNode(5, k=k)
 
 
-def test_distributed_kary_node_requires_at_least_one_child():
-    with pytest.raises(ValueError, match="k must be at least 1"):
-        DistributedKAryNode(5, k=0)
+@pytest.mark.parametrize("k", [0, 1])
+def test_distributed_kary_node_requires_at_least_two_children(k):
+    with pytest.raises(ValueError, match="k must be at least 2"):
+        DistributedKAryNode(5, k=k)
 
 
 def test_kary_node_has_no_distributed_route_helper():

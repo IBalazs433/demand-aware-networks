@@ -69,22 +69,23 @@ def test_splay_tree_accesses_splay_found_node(k):
     assert_kary_invariants(tree, range(1, 12))
 
 
-def test_kary_network_validates_arity():
-    with pytest.raises(ValueError, match="k must be at least 1"):
-        KAryTreeNetwork(range(3), k=0)
+@pytest.mark.parametrize("k", [0, 1])
+def test_kary_network_validates_arity(k):
+    with pytest.raises(ValueError, match="k must be at least 2"):
+        KAryTreeNetwork(range(3), k=k)
 
 
-def test_kary_splay_network_validates_arity():
-    with pytest.raises(ValueError, match="k must be at least 1"):
-        KArySplayTreeNetwork(range(3), k=0)
+@pytest.mark.parametrize("k", [0, 1])
+def test_kary_splay_network_validates_arity(k):
+    with pytest.raises(ValueError, match="k must be at least 2"):
+        KArySplayTreeNetwork(range(3), k=k)
 
 
-def test_kary_network_absent_key_request_is_free():
-    network = KAryTreeNetwork(range(3), [(0, 99)], k=3)
+def test_kary_network_boundary_request_is_processed():
+    network = KAryTreeNetwork(range(3), [(0, 2)], k=3)
 
-    assert network._request(99, 0) is None
-    assert network.total_communication_cost == 0
-    assert network.cumulative_communication_costs == [0, 0]
+    assert len(network.cumulative_communication_costs) == 1
+    assert network.cumulative_communication_costs[-1] == network.total_communication_cost
 
 
 def test_splay_network_makes_distinct_request_endpoints_adjacent():

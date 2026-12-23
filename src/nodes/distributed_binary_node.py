@@ -1,6 +1,4 @@
-"""
-Class representing a node in a distributed binary search tree network.
-"""
+"""Binary nodes with cached subtree bounds."""
 
 from __future__ import annotations
 
@@ -10,81 +8,50 @@ from .distributed_states import NodeState
 
 class DistributedBinaryNode(BinaryNode):
     """
-    Class representing a node in a distributed binary search tree network.
+    Store a binary search tree node and its current endpoint role.
 
     Parameters
     ----------
     key : int
-        The identifier of the node.
-    parent : DistributedBinaryNode | None, default=None
-        The parent of the node.
+        Unique identifier of the node.
+    parent : DistributedBinaryNode or None, default=None
+        Parent reference, or None for a root.
 
     Attributes
     ----------
-    _key : int
-        The identifier of the node.
-    parent : DistributedBinaryNode | None
-        The parent of the node.
-    left : DistributedBinaryNode | None
-        The left child of the node.
-    right : DistributedBinaryNode | None
-        The right child of the node.
-    smallest : int
-        The smallest key in the node's subtree.
-    largest : int
-        The largest key in the node's subtree.
+    left, right : DistributedBinaryNode or None
+        Child references inherited from BinaryNode.
+    smallest, largest : int
+        Inclusive extrema of the subtree, including this node.
     state : NodeState
-        The current state of the node.
-
-    Properties
-    ----------
-    key : int
-        The key of the node.
-    is_left_child : bool
-        Whether this node is the left child of its parent.
-    is_right_child : bool
-        Whether this node is the right child of its parent.
+        Endpoint role, initially passive.
 
     Methods
     -------
     update_subtree_bounds()
-        Update the smallest and largest keys in the subtree.
+        Refresh the extrema using the current children.
     """
 
     def __init__(
-        self,
-        key: int,
-        parent: DistributedBinaryNode | None = None,
+        self, key: int, parent: DistributedBinaryNode | None = None
     ) -> None:
-        """
-        Initialize a new distributed binary node.
-        """
+        """Initialize a passive leaf with a singleton range."""
         super().__init__(key, parent)
-
-        self.left: DistributedBinaryNode | None = None
-        self.right: DistributedBinaryNode | None = None
-        self.smallest: int = self.key
-        self.largest: int = self.key
-        self.state: NodeState = NodeState.PASSIVE
+        self.smallest = self.largest = self.key
+        self.state = NodeState.PASSIVE
 
     def __repr__(self) -> str:
-        """
-        Return a string representation of the node.
-        """
+        """Return the node type and identifier."""
         return f"DistributedBinaryNode(key={self.key})"
 
     def update_subtree_bounds(self) -> None:
         """
-        Update the smallest and largest keys in the subtree.
+        Recompute both bounds in constant time.
 
-        This method should be called whenever the subtree structure changes
-        to ensure that the smallest and largest keys are correctly maintained.
+        Notes
+        -----
+        Refresh the children first. In a BST the minimum is either in
+        the left subtree or at this node. The maximum is symmetric.
         """
-        self.smallest = self.key
-        self.largest = self.key
-
-        if self.left is not None:
-            self.smallest = self.left.smallest
-
-        if self.right is not None:
-            self.largest = self.right.largest
+        self.smallest = self.left.smallest if self.left else self.key
+        self.largest = self.right.largest if self.right else self.key

@@ -24,9 +24,10 @@ def test_tree_uses_requested_arity_and_dp_cost(k):
     assert len(tree.cumulative_search_costs) == len(accesses)
 
 
-def test_optimal_kary_tree_rejects_invalid_arity():
-    with pytest.raises(ValueError, match="k must be at least 1"):
-        KAryOptimalSearchTree([1, 2], [1], k=0)
+@pytest.mark.parametrize("k", [0, 1])
+def test_optimal_kary_tree_rejects_invalid_arity(k):
+    with pytest.raises(ValueError, match="k must be at least 2"):
+        KAryOptimalSearchTree([1, 2], [1], k=k)
 
 
 def test_optimal_kary_tree_handles_empty_keys():

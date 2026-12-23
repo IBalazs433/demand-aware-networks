@@ -1,33 +1,40 @@
-"""
-Class and function for generating temporal workloads.
-"""
+"""Generate temporal workloads for trees and networks."""
 
 from __future__ import annotations
+
+from operator import index
 
 import numpy as np
 
 
 class TemporalWorkload:
     """
-    Temporal workload generator.
+    Generate requests with temporal locality.
 
     Parameters
     ----------
     num_nodes : int
-        The number of nodes in the network.
+        Number of nodes, with identifiers from 0 to num_nodes - 1.
     num_requests : int
-        The number of requests to generate.
+        Number of requests to generate. Zero gives an empty sequence.
     dim : int, default=1
-        The number of distinct nodes in each request.
+        Number of distinct nodes per request. Use 1 for single-key accesses
+        and 2 for ordered sender and receiver pairs.
     repeat_prob : float, default=0.5
-        The probability of repeating the previous request.
+        Probability of copying the previous ordered request.
     seed : int | None, default=None
-        The default random seed.
+        Non-negative seed for reproducible sampling. None uses fresh entropy.
 
     Methods
     -------
-    generate(seed)
-        Generate the workload, optionally overriding the default seed.
+    generate(seed=None)
+        Return a new sequence using the stored seed or a one-call override.
+
+    Notes
+    -----
+    The first request is uniform. Each later request either copies the
+    previous row or draws a fresh uniform sample without replacement.
+    A fresh sample can match the previous row by chance.
     """
 
     def __init__(
@@ -38,17 +45,16 @@ class TemporalWorkload:
         repeat_prob: float = 0.5,
         seed: int | None = None,
     ) -> None:
-        """
-        Initialize a temporal workload generator.
-        """
+        """Validate the workload parameters and store them for generation."""
+        num_nodes = index(num_nodes)
+        num_requests = index(num_requests)
+        dim = index(dim)
         if num_nodes < 1:
             raise ValueError("num_nodes must be at least 1")
         if num_requests < 0:
             raise ValueError("num_requests must be non-negative")
-        if dim < 1:
-            raise ValueError("dim must be at least 1")
-        if dim > num_nodes:
-            raise ValueError("dim cannot exceed num_nodes")
+        if not 1 <= dim <= num_nodes:
+            raise ValueError("dim must be between 1 and num_nodes")
         if not 0 <= repeat_prob <= 1:
             raise ValueError("repeat_prob must be between 0 and 1")
 
@@ -60,30 +66,28 @@ class TemporalWorkload:
 
     def generate(self, seed: int | None = None) -> np.ndarray:
         """
-        Generate the temporal workload.
+        Generate a sequence of temporal requests.
 
         Parameters
         ----------
         seed : int | None, default=None
-            Override the default seed for this generation.
+            Override the stored seed for this call only. Each call starts
+            a new generator, so a fixed seed reproduces the sequence.
 
         Returns
         -------
         np.ndarray
-            Shape (num_requests,) when dim is 1, otherwise (num_requests, dim).
+            Integer array of shape (num_requests,) for dim=1 or
+            (num_requests, dim) for larger requests.
         """
-        rng = np.random.default_rng(seed if seed is not None else self.seed)
-
+        rng = np.random.default_rng(self.seed if seed is None else seed)
         workload = np.empty((self.num_requests, self.dim), dtype=int)
-        for index in range(self.num_requests):
-            if index > 0 and rng.random() < self.repeat_prob:
-                workload[index] = workload[index - 1]
+
+        for i in range(self.num_requests):
+            if i > 0 and rng.random() < self.repeat_prob:
+                workload[i] = workload[i - 1]
             else:
-                workload[index] = rng.choice(
-                    self.num_nodes,
-                    size=self.dim,
-                    replace=False,
-                )
+                workload[i] = rng.choice(self.num_nodes, size=self.dim, replace=False)
 
         return workload[:, 0] if self.dim == 1 else workload
 
@@ -96,30 +100,30 @@ def generate_temporal_workload(
     seed: int | None = None,
 ) -> np.ndarray:
     """
-    Generate a temporal workload.
+    Generate requests with temporal locality.
 
     Parameters
     ----------
     num_nodes : int
-        The number of nodes in the network.
+        Number of nodes, with identifiers from 0 to num_nodes - 1.
     num_requests : int
-        The number of requests to generate.
+        Number of requests to generate. Zero gives an empty sequence.
     dim : int, default=1
-        The number of distinct nodes in each request.
+        Number of distinct nodes per request. Use 1 for single-key accesses
+        and 2 for ordered sender and receiver pairs.
     repeat_prob : float, default=0.5
-        The probability of repeating the previous request.
+        Probability of copying the previous ordered request.
     seed : int | None, default=None
-        Random seed for reproducibility.
+        Non-negative seed for reproducible sampling. None uses fresh entropy.
 
     Returns
     -------
     np.ndarray
-        Shape (num_requests,) when dim is 1, otherwise (num_requests, dim).
+        Integer array of shape (num_requests,) for dim=1 or
+        (num_requests, dim) for larger requests.
+
+    See Also
+    --------
+    TemporalWorkload : Sampling rules and reusable generator.
     """
-    return TemporalWorkload(
-        num_nodes,
-        num_requests,
-        dim,
-        repeat_prob,
-        seed,
-    ).generate()
+    return TemporalWorkload(num_nodes, num_requests, dim, repeat_prob, seed).generate()

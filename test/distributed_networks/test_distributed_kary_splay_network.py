@@ -31,9 +31,10 @@ def assert_valid(network, keys):
         } == subtree
 
 
-def test_network_validates_arity():
-    with pytest.raises(ValueError, match="k must be at least 1"):
-        DistributedKArySplayTreeNetwork(range(7), k=0)
+@pytest.mark.parametrize("k", [0, 1])
+def test_network_validates_arity(k):
+    with pytest.raises(ValueError, match="k must be at least 2"):
+        DistributedKArySplayTreeNetwork(range(7), k=k)
 
 
 def test_network_uses_distributed_nodes_and_starts_idle():

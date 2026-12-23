@@ -1,59 +1,56 @@
-"""
-Class representing a k-ary tree network.
-"""
+"""Static k-ary networks with communication costs measured in edges."""
 
 from __future__ import annotations
 
 from collections.abc import Iterable
 from typing import Literal
 
-from ..data_structures import KArySearchTree, SplitChoice, TreeChoices
-from ..nodes import KAryNode
+from ..data_structures.kary_search_tree import KArySearchTree, SplitChoice, TreeChoices
+from ..nodes.kary_node import KAryNode
 
 
 class KAryTreeNetwork(KArySearchTree):
     """
-    Class representing a k-ary tree network.
-
-    After initialization, all keys are inserted and the request sequence is
-    processed.
+    Serve pairwise requests on a fixed k-ary search tree.
 
     Parameters
     ----------
     node_keys : Iterable[int], default=()
-        The keys to insert into the network.
+        Distinct identifiers from 0 to n - 1.
     request_seq : Iterable[tuple[int, int]], default=()
-        Requests represented as sender and receiver key pairs.
+        Ordered pairs of existing sender and receiver identifiers.
     k : int, default=3
-        The maximum number of children per node.
-    insertion_strategy : Literal["fixed", "random"], default="random"
-        The strategy for building the network.
-    seed : int | None, default=None
-        The random seed used when insertion_strategy is "random".
-    tree_choice : TreeChoices | None, default=None
-        Dynamic-programming choices for fixed construction.
-    split_choice : SplitChoice | None, default=None
-        Dynamic-programming split choices for fixed construction.
+        Maximum number of children per node, at least two.
+    insertion_strategy : {"fixed", "random"}, default="random"
+        Reconstruct a tree from DP choices or sample random partitions.
+    seed : int or None, default=None
+        Seed used for random construction.
+    tree_choice : TreeChoices or None, default=None
+        Root indices and child counts required for fixed construction.
+    split_choice : SplitChoice or None, default=None
+        Forest split positions required for fixed construction.
 
     Attributes
     ----------
-    root : KAryNode | None
-        The root node of the network.
+    root : KAryNode or None
+        Root of the network, or None for an empty tree.
+    request_seq : list[tuple[int, int]]
+        Requests supplied to the constructor.
     total_communication_cost : int
-        Total path length of successful requests.
+        Sum of distances in edges between the endpoints.
     cumulative_communication_costs : list[int]
-        Cumulative communication cost after each request.
+        Running communication cost after each request.
 
     Methods
     -------
     _find_node_and_depth(key)
-        Find a node and its depth, or the insertion depth of an absent key.
+        Find a node and its depth without charging search costs.
     _find_node_depth(key)
-        Return a node's depth or insertion depth.
-    _request(sender_key, receiver_key)
-        Process one request and return its path length.
+        Return only the depth.
     _lca(key1, key2)
-        Return the lowest-common-ancestor node and depth.
+        Find the last shared node on the two search paths.
+    _request(sender_key, receiver_key)
+        Record the distance between two endpoints.
     """
 
     def __init__(
@@ -66,14 +63,8 @@ class KAryTreeNetwork(KArySearchTree):
         tree_choice: TreeChoices | None = None,
         split_choice: SplitChoice | None = None,
     ) -> None:
-        """
-        Initialize a new k-ary tree network.
-        """
-        self.request_seq: list[tuple[int, int]] = list(request_seq)
-
-        if k < 1:
-            raise ValueError("k must be at least 1")
-
+        """Build the network before serving requests in input order."""
+        self.request_seq = list(request_seq)
         super().__init__(
             node_keys=node_keys,
             k=k,
@@ -82,122 +73,102 @@ class KAryTreeNetwork(KArySearchTree):
             tree_choice=tree_choice,
             split_choice=split_choice,
         )
-        self.total_communication_cost: int = 0
+        self.total_communication_cost = 0
         self.cumulative_communication_costs: list[int] = []
+        for sender, receiver in self.request_seq:
+            self._request(sender, receiver)
 
-        for sender_key, receiver_key in self.request_seq:
-            self._request(sender_key, receiver_key)
-
-    def _find_node_and_depth(
-        self,
-        key: int,
-    ) -> tuple[KAryNode | None, int]:
+    def _find_node_and_depth(self, key: int) -> tuple[KAryNode | None, int]:
         """
-        Return the node containing the key and its depth, or None and the
-        depth where the key would be if it is absent.
+        Follow the routing array at each visited node.
 
         Parameters
         ----------
         key : int
-            The key to find in the network.
+            Identifier to locate.
 
         Returns
         -------
-        tuple[KAryNode | None, int]
-            The node containing the key, or None for an absent key, and its depth or insertion depth.
+        tuple[KAryNode or None, int]
+            Matching node and its depth, with the root at depth zero.
+            A missing key yields None and the depth of the empty position.
         """
-        current_node = self.root
-        depth: int = 0
-
-        while current_node is not None and current_node.key != key:
-            current_node = current_node.children[current_node.child_index_for(key)]
+        node = self.root
+        depth = 0
+        while node is not None and node.key != key:
+            node = node.children[node.child_index_for(key)]
             depth += 1
-
-        return current_node, depth
+        return node, depth
 
     def _find_node_depth(self, key: int) -> int:
         """
-        Return a node's depth or the depth of an absent key's insertion position.
+        Return the depth reached by a search.
 
         Parameters
         ----------
         key : int
-            The key to locate.
+            Identifier to locate.
 
         Returns
         -------
         int
-            The depth of the node or insertion position.
+            Depth of the matching node or empty child position.
         """
-        _, depth = self._find_node_and_depth(key)
-        return depth
+        return self._find_node_and_depth(key)[1]
 
-    def _request(
-        self,
-        sender_key: int,
-        receiver_key: int,
-    ) -> int | None:
+    def _lca(self, key1: int, key2: int) -> tuple[KAryNode | None, int]:
         """
-        Process one request and return its path length.
+        Follow the common search path until an endpoint or a fork.
 
         Parameters
         ----------
-        sender_key : int
-            The key of the sender node.
-        receiver_key : int
-            The key of the receiver node.
+        key1, key2 : int
+            Identifiers assumed to exist in the network.
 
         Returns
         -------
-        int | None
-            The path length of the request, or None if either key is absent.
+        tuple[KAryNode or None, int]
+            Lowest common ancestor and its depth. Reaching an empty
+            position yields None and its depth.
         """
-        sender_node, sender_depth = self._find_node_and_depth(sender_key)
-        receiver_node, receiver_depth = self._find_node_and_depth(receiver_key)
-
-        if sender_node is None or receiver_node is None:
-            self.cumulative_communication_costs.append(self.total_communication_cost)
-            return None
-
-        _, lca_depth = self._lca(sender_key, receiver_key)
-        path_length = sender_depth + receiver_depth - 2 * lca_depth
-
-        self.total_communication_cost += path_length
-        self.cumulative_communication_costs.append(self.total_communication_cost)
-
-        return path_length
-
-    def _lca(
-        self,
-        key1: int,
-        key2: int,
-    ) -> tuple[KAryNode | None, int]:
-        """
-        Return the lowest common ancestor node and depth for two keys.
-
-        Parameters
-        ----------
-        key1 : int
-            The first key.
-        key2 : int
-            The second key.
-
-        Returns
-        -------
-        tuple[KAryNode | None, int]
-            The lowest common ancestor and its depth, or None and the divergence depth.
-        """
-        current_node = self.root
+        node = self.root
         depth = 0
-
-        while current_node is not None:
-            if current_node.key == key1 or current_node.key == key2:
-                return current_node, depth
-            child_index1 = current_node.child_index_for(key1)
-            child_index2 = current_node.child_index_for(key2)
-            if child_index1 != child_index2:
-                return current_node, depth
-            current_node = current_node.children[child_index1]
+        while node is not None:
+            if node.key in (key1, key2):
+                break
+            slot = node.child_index_for(key1)
+            if slot != node.child_index_for(key2):
+                break
+            node = node.children[slot]
             depth += 1
+        return node, depth
 
-        return None, depth
+    def _request(self, sender_key: int, receiver_key: int) -> int | None:
+        """
+        Charge the unique path between the two endpoints.
+
+        Parameters
+        ----------
+        sender_key, receiver_key : int
+            Sender and receiver identifiers, respectively.
+
+        Returns
+        -------
+        int or None
+            Distance in edges, or None for a missing endpoint. The latter
+            leaves the total unchanged and still advances the history.
+
+        Notes
+        -----
+        Subtract twice the LCA depth to exclude the common part of the
+        two paths from the root. A self-request costs zero.
+        """
+        sender, ds = self._find_node_and_depth(sender_key)
+        receiver, dr = self._find_node_and_depth(receiver_key)
+        distance = None
+        if sender is not None and receiver is not None:
+            _, depth = self._lca(sender_key, receiver_key)
+            distance = ds + dr - 2 * depth
+            self.total_communication_cost += distance
+        self.cumulative_communication_costs.append(self.total_communication_cost)
+        return distance

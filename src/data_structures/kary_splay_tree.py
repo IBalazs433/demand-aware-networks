@@ -1,6 +1,4 @@
-"""
-Class representing a k-ary splay search tree.
-"""
+"""Class representing a k-ary splay search tree."""
 
 from __future__ import annotations
 
@@ -14,51 +12,77 @@ from .kary_search_tree import KArySearchTree
 
 class KArySplayTree(KArySearchTree):
     """
-    Class representing a k-ary splay search tree.
-
-    After initialization, all keys are inserted and the access sequence is
-    processed. A search completes before the last visited node is splayed.
+    Move each successfully accessed node to the root of a k-ary search tree.
 
     Parameters
     ----------
     node_keys : Iterable[int], default=()
-        The keys to initialize the tree with.
+        Distinct identifiers from 0 to n - 1.
     access_seq : Iterable[int], default=()
-        The sequence of keys to access.
+        Sequence of accesses to existing identifiers.
     k : int, default=3
-        The maximum number of children per node.
-    insertion_strategy : Literal["fixed", "random"], default="random"
-        The strategy for inserting keys into the tree.
+        Maximum number of children per node. Must be at least two.
+    insertion_strategy : Literal['fixed', 'random'], default='random'
+        Use random partitions or reconstruct the tree from fixed choices.
     seed : int | None, default=None
-        The random seed used when insertion_strategy is "random".
+        Seed for the local random number generator.
     tree_choice : list[list[tuple[int, int, int]]] | None, default=None
-        Dynamic-programming choices for fixed construction.
+        Root indices and child counts for fixed construction.
     split_choice : list[list[list[int | None]]] | None, default=None
-        Dynamic-programming split choices for fixed construction.
+        Forest split points for fixed construction.
 
     Attributes
     ----------
-    root : KAryNode | None
-        The root node of the k-ary splay tree.
+    root : KAryNode or None
+        Root of the current tree, or None for an empty tree.
+    k : int
+        Maximum number of children per node.
     total_search_cost : int
-        Cumulative number of nodes visited during searches.
-    cumulative_search_costs : list[int]
-        Cumulative search costs after each search.
+        Total number of nodes visited during all searches.
+    cumulative_search_costs : list of int
+        Running total of visited nodes after each access.
     total_rotations : int
-        Total number of local semi-splay and k-splay rebuilds.
-    cumulative_rotations : list[int]
-        Cumulative rebuild counts after each search.
+        Total rotation units. A semi-splay costs one unit and a full splay
+        costs two.
+    cumulative_rotations : list of int
+        Running total of rotation units after each access, including
+        accesses to the root.
 
     Methods
     -------
     _search(key)
-        Search for a key, then splay the last visited node.
+        Record the search cost, splay the matching node and record the
+        rotation count.
     _splay(node)
-        Splay a node to the root.
+        Promote a node to the root using full splays and a final semi-splay
+        if needed.
     _k_semi_splay(node)
-        Rebuild a node with its parent at the root.
+        Promote a child above its parent and add one rotation unit.
     _k_splay(node)
-        Rebuild a node, parent, and grandparent.
+        Promote a node above its grandparent and add two rotation units.
+    _distant_spec(node, parent, grandparent, keys)
+        Choose disjoint separator blocks for the parent and grandparent.
+    _close_spec(node, parent, grandparent, keys)
+        Nest the grandparent's block inside the parent's interval.
+    _window_start(keys, key)
+        Choose a block of k - 1 separators covering the given identifier.
+    _merged_keys(*chain)
+        Replace each path child position by its routing array in search
+        order.
+    _merged_children(*chain)
+        Collect all child positions outside the restructuring path.
+    _rebuild(old_top, spec, leaves)
+        Apply the new layout and reconnect it at the former subtree
+        position.
+    _assemble(spec, leaves, parent)
+        Assign separators and consume one subtree root per external child
+        position.
+
+    Notes
+    -----
+    Search cost is recorded before restructuring. For m successful accesses,
+    total_search_cost equals total_rotations + m. This identity counts a
+    double promotion as two rotation units.
     """
 
     def __init__(
@@ -72,7 +96,7 @@ class KArySplayTree(KArySearchTree):
         split_choice: list[list[list[int | None]]] | None = None,
     ) -> None:
         """
-        Initialize a new k-ary splay tree.
+        Initialize the KArySplayTree instance.
         """
         self.total_rotations: int = 0
         self.cumulative_rotations: list[int] = []
@@ -80,56 +104,43 @@ class KArySplayTree(KArySearchTree):
         super().__init__(
             node_keys=node_keys,
             access_seq=access_seq,
-            k=k, 
+            k=k,
             insertion_strategy=insertion_strategy,
-            seed=seed, 
-            tree_choice=tree_choice, 
+            seed=seed,
+            tree_choice=tree_choice,
             split_choice=split_choice,
         )
 
-    def _search(self, key: int) -> KAryNode:
+    def _search(self, key: int) -> KAryNode | None:
         """
-        Search for a key, then splay the last visited node to the root.
+        Record the search cost, splay the matching node and record the rotation
+        count.
 
         Parameters
         ----------
         key : int
-            The key to search for in the k-ary splay tree.
+            Identifier to locate.
 
         Returns
         -------
-        KAryNode
-            The last node visited. If the key is absent, this node does not
-            contain the requested key.
+        KAryNode | None
+            The matching node, or None if the search reaches an empty position.
         """
-        current_node: KAryNode | None = self.root
-        last_accessed: KAryNode | None = None
-        cost: int = 0
-
-        while current_node:
-            cost += 1
-            last_accessed = current_node
-            if current_node.key == key:
-                break
-            current_node = current_node.children[
-                current_node.child_index_for(key)
-            ]
-
-        self._splay(last_accessed)
-
-        self.total_search_cost += cost
-        self.cumulative_search_costs.append(self.total_search_cost)
+        node = super()._search(key)
+        if node is not None:
+            self._splay(node)
         self.cumulative_rotations.append(self.total_rotations)
-        return last_accessed
+        return node
 
     def _splay(self, node: KAryNode) -> None:
         """
-        Splay the given node to the root of the k-ary splay tree.
+        Promote a node to the root using full splays and a final semi-splay if
+        needed.
 
         Parameters
         ----------
         node : KAryNode
-            The non-None node to splay to the root.
+            Node to promote.
         """
         while node.parent is not None:
             if node.parent.parent is None:
@@ -139,12 +150,12 @@ class KArySplayTree(KArySearchTree):
 
     def _k_semi_splay(self, node: KAryNode) -> None:
         """
-        Rebuild the node and its parent with the node above its parent.
+        Promote a child above its parent and add one rotation unit.
 
         Parameters
         ----------
         node : KAryNode
-            The node to semi-splay; its parent must be the tree root.
+            Node to promote.
         """
         parent = node.parent
         keys = self._merged_keys(parent, node)
@@ -164,15 +175,12 @@ class KArySplayTree(KArySearchTree):
 
     def _k_splay(self, node: KAryNode) -> None:
         """
-        Rebuild the node, parent and grandparent with the node at the top.
+        Promote a node above its grandparent and add two rotation units.
 
         Parameters
         ----------
         node : KAryNode
-            The node to splay; it must have a parent and grandparent.
-
-        The distant case is used when the grandparent and parent can occupy
-        separate windows. Otherwise, the close layout is used.
+            Node to promote.
         """
         parent = node.parent
         grandparent = parent.parent
@@ -191,124 +199,120 @@ class KArySplayTree(KArySearchTree):
         node: KAryNode,
         parent: KAryNode,
         grandparent: KAryNode,
-        keys: list[int]
-    ) -> tuple[KAryNode, list[int], dict[int, tuple]] | None:
+        keys: list[float]
+    ) -> tuple[KAryNode, list[float], dict[int, tuple]] | None:
         """
-        Build the distant k-splay layout when the two windows are disjoint.
+        Choose disjoint separator blocks for the parent and grandparent.
 
         Parameters
         ----------
         node : KAryNode
-            The node to splay.
+            Node to promote.
         parent : KAryNode
-            The parent of the node.
+            Parent of the node, or None for a root.
         grandparent : KAryNode
-            The grandparent of the node.
-        keys : list[int]
-            The merged keys of the three nodes.
+            Grandparent of the node before promotion.
+        keys : list[float]
+            Merged routing elements in interval order.
 
         Returns
         -------
-        tuple[KAryNode, list[int], dict[int, tuple]] | None
-            The distant layout, or None if it does not apply.
+        tuple[KAryNode, list[float], dict[int, tuple]] | None
+            A layout with both nodes as children of the promoted node, or None
+            when at most k - 1 separators lie between them.
         """
         width = self.k - 1
-        x_start = self._window_start(keys, grandparent.key)
-        y_start = self._window_start(keys, parent.key)
-        taken = set(range(x_start, x_start + width)) | set(range(y_start, y_start + width))
-        node_keys = [key for i, key in enumerate(keys) if i not in taken]
-        x_slot = sum(i < x_start for i in range(len(keys)) if i not in taken)
-        y_slot = sum(i < y_start for i in range(len(keys)) if i not in taken)
-
-        if len(taken) != 2 * width or x_slot == y_slot:
+        # Each block of width w covers w + 1 consecutive child positions.
+        first, second = sorted(
+            (grandparent, parent), key=lambda x: x.key
+        )
+        p = bisect_right(keys, first.key)
+        q = bisect_right(keys, second.key)
+        if q - p <= width:
             return None
-        
+
+        # Leave at least one separator between the two blocks.
+        a = max(0, p - width)
+        b = min(q, 2 * width)
+        remaining = keys[:a] + keys[a + width:b] + keys[b + width:]
         return (
-            node, node_keys,
+            node, remaining,
             {
-                x_slot: (grandparent, keys[x_start:x_start + width], {}),
-                y_slot: (parent, keys[y_start:y_start + width], {}),
+                a: (first, keys[a:a + width], {}),
+                b - width: (second, keys[b:b + width], {}),
             },
         )
 
     def _close_spec(
-        self,
-        node: KAryNode,
-        parent: KAryNode,
-        grandparent: KAryNode,
-        keys: list[int]
-    ) -> tuple[KAryNode, list[int], dict[int, tuple]] | None:
+        self, node: KAryNode, parent: KAryNode, grandparent: KAryNode,
+        keys: list[float],
+    ) -> tuple[KAryNode, list[float], dict[int, tuple]]:
         """
-        Build the close k-splay layout when nodes share overlapping windows.
+        Nest the grandparent's block inside the parent's interval.
 
         Parameters
         ----------
         node : KAryNode
-            The node to splay.
+            Node to promote.
         parent : KAryNode
-            The parent of the node.
+            Parent of the node, or None for a root.
         grandparent : KAryNode
-            The grandparent of the node.
-        keys : list[int]
-            The merged keys of the three nodes.
+            Grandparent of the node before promotion.
+        keys : list[float]
+            Merged routing elements in interval order.
 
         Returns
         -------
-        tuple[KAryNode, list[int], dict[int, tuple]] | None
-            The close layout, or None if it cannot be found.
+        tuple[KAryNode, list[float], dict[int, tuple]]
+            A layout in which the promoted node becomes the parent of its former
+            parent, with the grandparent one level below.
         """
         width = self.k - 1
-        for x_start in range(len(keys) - width + 1):
-            x_keys = keys[x_start:x_start + width]
-            rest = keys[:x_start] + keys[x_start + width:]
-            for block in range(len(rest) - width + 1):
-                y_keys = rest[block:block + width]
-                node_keys = rest[:block] + rest[block + width:]
-                offset = x_start - block
-                if (
-                    0 <= offset <= width
-                    and bisect_right(node_keys, parent.key) == block
-                    and bisect_right(node_keys, grandparent.key) == block
-                    and bisect_right(y_keys, grandparent.key) == offset
-                ):
-                    return (
-                        node, node_keys,
-                        {block: (parent, y_keys, {offset: (grandparent, x_keys, {})})},
-                    )
+        p = bisect_right(keys, grandparent.key)
+        q = bisect_right(keys, parent.key)
+        # Outer block covers both positions, inner block covers p.
+        outer = max(0, max(p, q) - 2 * width)
+        inner = max(outer, p - width)
+        x_keys = keys[inner:inner + width]
+        rest = keys[:inner] + keys[inner + width:]
+        y_keys = rest[outer:outer + width]
+        remaining = rest[:outer] + rest[outer + width:]
+        nested = {inner - outer: (grandparent, x_keys, {})}
+        return node, remaining, {outer: (parent, y_keys, nested)}
 
-    def _window_start(self, keys: list[int], key: int) -> int:
+    def _window_start(self, keys: list[float], key: int) -> int:
         """
-        Return the start index of the window covering a key.
+        Choose a block of k - 1 separators covering the given identifier.
 
         Parameters
         ----------
-        keys : list[int]
-            The merged keys.
+        keys : list[float]
+            Merged routing elements in interval order.
         key : int
-            The key to locate.
+            Identifier to locate.
 
         Returns
         -------
         int
-            The start index of the covering window.
+            First index of the block in the merged array.
         """
         width = self.k - 1
         return min(max(bisect_right(keys, key) - 1, 0), len(keys) - width)
 
     @classmethod
-    def _merged_keys(cls, *chain: KAryNode) -> list[int]:
+    def _merged_keys(cls, *chain: KAryNode) -> list[float]:
         """
-        Merge routing keys along a parent-child chain.
+        Replace each path child position by its routing array in search order.
 
         Parameters
         ----------
         *chain : KAryNode
-            The nodes forming the parent-child chain, starting from the top.
+            Consecutive nodes on a path, starting at the highest node.
 
         Returns
         -------
-        list[int]
-            The merged routing keys.
+        list[float]
+            Merged separators for the local rebuild.
         """
         top = chain[0]
         if len(chain) == 1:
@@ -323,17 +327,17 @@ class KArySplayTree(KArySearchTree):
     @classmethod
     def _merged_children(cls, *chain: KAryNode) -> list[KAryNode | None]:
         """
-        Merge child slots along a parent-child chain.
+        Collect all child positions outside the restructuring path.
 
         Parameters
         ----------
         *chain : KAryNode
-            The nodes forming the parent-child chain, starting from the top.
+            Consecutive nodes on a path, starting at the highest node.
 
         Returns
         -------
-        list[KAryNode]
-            The merged children of the chain.
+        list[KAryNode | None]
+            Subtree roots and empty positions in routing order.
         """
         top = chain[0]
         if len(chain) == 1:
@@ -344,20 +348,22 @@ class KArySplayTree(KArySearchTree):
     def _rebuild(
         self,
         old_top: KAryNode,
-        spec: tuple[KAryNode, list[int], dict[int, tuple]],
-        leaves: Iterator[KAryNode | None],
+        spec: tuple[KAryNode, list[float], dict[int, tuple]],
+        leaves: Iterable[KAryNode | None],
     ) -> None:
         """
-        Replace a subtree with the layout described by spec.
+        Apply the new layout and reconnect it at the former subtree position.
 
         Parameters
         ----------
         old_top : KAryNode
-            The root of the subtree to be replaced.
-        spec : tuple[KAryNode, list[int], dict[int, tuple]]
-            The specification for the new subtree layout.
-        leaves : Iterator[KAryNode | None]
-            An iterator over the leaf nodes to be used in the new subtree.
+            Root of the subtree before restructuring.
+        spec : tuple[KAryNode, list[float], dict[int, tuple]]
+            Tuple containing a node, its new separators and a mapping from child
+            positions to nested tuples.
+        leaves : Iterable[KAryNode | None]
+            Unchanged subtree roots in interval order, including None for empty
+            positions.
         """
         parent = old_top.parent
         slot = old_top.child_index
@@ -369,26 +375,29 @@ class KArySplayTree(KArySearchTree):
 
     def _assemble(
         self,
-        spec: tuple[KAryNode, list[int], dict[int, tuple]],
+        spec: tuple[KAryNode, list[float], dict[int, tuple]],
         leaves: Iterator[KAryNode | None],
         parent: KAryNode | None,
     ) -> KAryNode:
         """
-        Build a subtree from a layout specification.
+        Assign separators and consume one subtree root per external child
+        position.
 
         Parameters
         ----------
-        spec : tuple[KAryNode, list[int], dict[int, tuple]]
-            The node, routing keys, and nested child layouts.
+        spec : tuple[KAryNode, list[float], dict[int, tuple]]
+            Tuple containing a node, its new separators and a mapping from child
+            positions to nested tuples.
         leaves : Iterator[KAryNode | None]
-            An iterator over the leaf nodes to be used for unspecified child slots.
+            Unchanged subtree roots in interval order, including None for empty
+            positions.
         parent : KAryNode | None
-            The parent of the node being assembled.
+            Parent of the node, or None for a root.
 
         Returns
         -------
         KAryNode
-            The root of the assembled subtree.
+            Root of the assembled subtree.
         """
         node, routing_keys, slots = spec
         node.set_routing_keys(routing_keys)

@@ -7,7 +7,7 @@ from __future__ import annotations
 from itertools import accumulate
 from typing import Protocol
 
-from src.nodes import NodeState
+from ..nodes.distributed_states import NodeState
 
 
 class DistributedNodeProtocol(Protocol):
@@ -31,170 +31,196 @@ class DistributedNodeProtocol(Protocol):
 
 class DistributedNetworkMixin:
     """
-    Class for round-based centralized simulation of the DiSplayNet protocol.
+    Simulate one arrival per round and select disjoint clusters centrally.
+
+    Requests retain their pair until completion. Each free endpoint chooses
+    its earliest unpaired request. Both endpoints must agree. Lower input
+    indices have priority, with the sender first for a tie within a pair.
 
     Attributes
     ----------
     rounds : int
-        The number of rounds that have been processed.
+        Number of rounds from the first arrival through final completion.
     active_requests_per_round : list[int]
-        The number of active requests in each round.
+        Arrived, unfinished requests, including those still awaiting pairing.
     progressed_requests_per_round : list[int]
-        The number of requests that progressed in each round.
-    cumulative_communication_costs : list[int]
-        The cumulative communication costs for each request.
+        Distinct requests with a step or communication, as in the original API.
+    restructuring_requests_per_round : list[int]
+        Distinct requests with at least one step, excluding communication alone.
+    steps_per_round : list[int]
+        Number of accepted clusters. Both endpoints may step in one round.
+    completed_requests_per_round : list[int]
+        Number of pairs that communicated after the round's updates.
+    total_steps : int
+        Work in steps. Each single or double promotion counts once.
+    total_rotations : int
+        Rotation units. Double promotions count twice.
+    total_service_cost : int
+        One unit per completed communication.
     total_communication_cost : int
-        The total communication cost for all requests.
+        Legacy combined cost, equal to total_service_cost + total_rotations.
+    cumulative_communication_costs, cumulative_rotations : list[int]
+        Prefix sums of combined costs and rotation units in input order,
+        independent of the order in which requests complete.
+    completion_rounds : list[int]
+        One-based completion round indexed by zero-based request index.
 
-    Methods
-    -------
-    _run_requests()
-        Serve all requests and set cost and round counters.
-    _serve_requests()
-        Run rounds until every request is served.
-    _search(key)
-        Find a node without changing the tree.
-    _set_state(node, state)
-        Set a node state if it is passive.
-    _adjacent(node1, node2)
-        Return whether two nodes are linked.
-    _lca(node1, node2)
-        Return the lowest common ancestor.
-    _is_zig(node, other, lca)
-        Return whether a step is a zig step.
-    _cluster(node, other, lca)
-        Return nodes whose child links change in a step.
+    Notes
+    -----
+    A request arriving at the beginning of round i + 1 can complete in
+    that round. A step and the communication it enables may share a round.
+    Proposal selection uses the pre-update tree. Winners are applied in
+    priority order, then adjacency is checked on the updated tree.
     """
 
     def _run_requests(self) -> None:
-        """
-        Serve all requests and set cost and round attributes.
-        """
-        self.rounds: int = 0
-        self.active_requests_per_round: list[int] = []
-        self.progressed_requests_per_round: list[int] = []
-        request_costs = self._serve_requests()
-        self.cumulative_communication_costs: list[int] = list(accumulate(request_costs))
-        self.total_communication_cost: int = sum(request_costs)
+        """Initialize the histories and aggregate per-request charges."""
+        self.rounds = 0
+        self.active_requests_per_round = []
+        self.progressed_requests_per_round = []
+        self.restructuring_requests_per_round = []
+        self.steps_per_round = []
+        self.completed_requests_per_round = []
+        self.completion_rounds = [0] * len(self.request_seq)
+        self.total_rotations = 0
+        costs = self._serve_requests()
+        self.total_steps = sum(self.steps_per_round)
+        self.total_service_cost = sum(self.completed_requests_per_round)
+        self.cumulative_rotations = list(accumulate(c - 1 for c in costs))
+        self.cumulative_communication_costs = list(accumulate(costs))
+        self.total_communication_cost = sum(costs)
 
     def _serve_requests(self) -> list[int]:
         """
-        Run rounds until every request is served.
+        Process arrivals, pair endpoints, reserve clusters and serve neighbors.
 
         Returns
         -------
-        list[int]
-            The communication cost for each request.
+        list of int
+            Combined service and rotation costs indexed by input position.
+
+        Raises
+        ------
+        ValueError
+            If a request has a missing endpoint or repeats the same node.
+        RuntimeError
+            If a round with pending requests has no step and no completion.
         """
-        # Initialize request costs and pending requests for the simulation.
-        request_costs: list[int] = [0] * len(self.request_seq)
-        pending = []
-        all_endpoints = set()
-
-        # Mark the round in which each request arrives
-        # Reverse the pending requests to facilitate efficient popping from the end.
-        for index, (sender_key, receiver_key) in enumerate(self.request_seq):
-            sender = self._search(sender_key)
-            receiver = self._search(receiver_key)
-            pending.append((index, (sender, receiver)))
-            all_endpoints.update((sender, receiver))
-        pending.reverse()
-
-        # Initialize the active and paired request dictionaries.
+        costs = [0] * len(self.request_seq)
         active = {}
         paired = {}
-
-        while active or pending:
+        previous = set()
+        while active or self.rounds < len(costs):
+            index = self.rounds
             self.rounds += 1
-            if pending and pending[-1][0] + 1 == self.rounds:
-                index, endpoints = pending.pop()
-                active[index] = endpoints
+            if index < len(costs):
+                u, v = self.request_seq[index]
+                sender, receiver = self._search(u), self._search(v)
+                if sender is None or receiver is None or sender is receiver:
+                    raise ValueError(f"Invalid endpoints at request {index}: {(u, v)}")
+                active[index] = (sender, receiver)
             self.active_requests_per_round.append(len(active))
-
-            # Track the requests that have progressed in this round.
-            progressed = set()
-            for node in all_endpoints:
+            for node in previous:
                 node.state = NodeState.PASSIVE
 
-            busy = {node for pair in paired.values() for node in pair}
-            choices = {}
-            for index, pair in sorted(active.items()):
-                if index not in paired:
-                    for node in pair:
-                        choices.setdefault(node, index)
-            for index, pair in sorted(active.items()):
-                if (
-                    index not in paired
-                    and busy.isdisjoint(pair)
-                    and all(choices[node] == index for node in pair)
-                ):
-                    paired[index] = pair
-                    busy.update(pair)
-
-            # Determine which requests are waiting and which are climbing.
-            candidates = []
-            waiting = {}
-            for index, (sender, receiver) in sorted(paired.items()):
-                if self._adjacent(sender, receiver):
-                    waiting[sender] = waiting[receiver] = index
-                    continue
-                lca = self._lca(sender, receiver)
-                for order, (node, other) in enumerate(
-                    ((sender, receiver), (receiver, sender))
-                ):
-                    if node is lca:
-                        self._set_state(node, NodeState.WAITING)
-                        waiting[node] = index
-                    else:
-                        self._set_state(node, NodeState.CLIMBING)
-                        cluster = self._cluster(node, other, lca)
-                        candidates.append((index, order, node, other, lca, cluster))
-
-            # Determine the preferred candidate for each node based on the order of requests and clusters.
-            preferences = {}
-            for index, order, _, _, _, cluster in candidates:
-                for node in cluster:
-                    priority = (index, order)
-                    if node not in preferences or priority < preferences[node]:
-                        preferences[node] = priority
-
-            # Determine which candidates are accepted based on node preferences and waiting status.
-            accepted = []
-            for candidate in candidates:
-                index, order, _, _, _, cluster = candidate
-                if all(
-                    preferences[node] == (index, order)
-                    and (node not in waiting or waiting[node] >= index)
-                    for node in cluster
-                ):
-                    accepted.append(candidate)
-
-            # Execute the accepted candidates and update the request costs and progressed set.
+            self._pair_requests(active, paired)
+            previous = {node for pair in paired.values() for node in pair}
+            accepted = self._select_steps(paired)
+            progressed = set()
             for index, _, node, other, lca, _ in accepted:
-                rotations_before = self.total_rotations
+                before = self.total_rotations
                 self._step(node, other, lca)
-                request_costs[index] += self.total_rotations - rotations_before
+                costs[index] += self.total_rotations - before
                 progressed.add(index)
+            self.steps_per_round.append(len(accepted))
+            self.restructuring_requests_per_round.append(len(progressed))
 
-
-            # Process the paired requests that are ready for communication.
+            completed = 0
             for index, (sender, receiver) in list(paired.items()):
                 if self._adjacent(sender, receiver):
                     sender.state = receiver.state = NodeState.COMMUNICATING
-                    request_costs[index] += 1
+                    costs[index] += 1
+                    self.completion_rounds[index] = self.rounds
+                    completed += 1
                     progressed.add(index)
-                    del active[index]
-                    del paired[index]
+                    del active[index], paired[index]
                 else:
                     lca = self._lca(sender, receiver)
                     for node in (sender, receiver):
                         node.state = (
                             NodeState.WAITING if node is lca else NodeState.CLIMBING
                         )
-
+            self.completed_requests_per_round.append(completed)
             self.progressed_requests_per_round.append(len(progressed))
+            if not progressed:
+                raise RuntimeError(f"No progress in round {self.rounds}")
+        return costs
 
-        return request_costs
+    @staticmethod
+    def _pair_requests(active, paired) -> None:
+        """
+        Pair available endpoints that both prefer the same request.
+
+        Parameters
+        ----------
+        active : dict
+            Unfinished pairs in arrival order, keyed by request index.
+        paired : dict
+            Persistent pairs updated in place until their communication.
+        """
+        busy = {node for pair in paired.values() for node in pair}
+        choices = {}
+        for index, pair in active.items():
+            if index not in paired:
+                for node in pair:
+                    choices.setdefault(node, index)
+        for index, pair in active.items():
+            if (index not in paired and busy.isdisjoint(pair)
+                    and all(choices[node] == index for node in pair)):
+                paired[index] = pair
+                busy.update(pair)
+
+    def _select_steps(self, paired):
+        """
+        Select steps using the tree before any link changes.
+
+        Parameters
+        ----------
+        paired : dict
+            Paired endpoints indexed by request priority.
+
+        Returns
+        -------
+        list of tuple
+            Request index, endpoint order, requester, partner, LCA and
+            cluster for each authorized step. A member can vote only once.
+            A waiting endpoint blocks proposals from later requests.
+        """
+        waiting = {}
+        candidates = []
+        votes = {}
+        for index, (sender, receiver) in sorted(paired.items()):
+            if self._adjacent(sender, receiver):
+                waiting[sender] = waiting[receiver] = index
+                continue
+            lca = self._lca(sender, receiver)
+            for order, (node, other) in enumerate(((sender, receiver), (receiver, sender))):
+                if node is lca:
+                    self._set_state(node, NodeState.WAITING)
+                    waiting[node] = index
+                    continue
+                self._set_state(node, NodeState.CLIMBING)
+                cluster = self._cluster(node, other, lca)
+                candidates.append((index, order, node, other, lca, cluster))
+                for member in cluster:
+                    votes.setdefault(member, (index, order))
+        accepted = []
+        for candidate in candidates:
+            index, order, _, _, _, cluster = candidate
+            if all(votes[x] == (index, order) and waiting.get(x, index) >= index
+                   for x in cluster):
+                accepted.append(candidate)
+        return accepted
 
     def _search(self, key: int) -> DistributedNodeProtocol | None:
         """
@@ -258,7 +284,7 @@ class DistributedNetworkMixin:
         node2: DistributedNodeProtocol,
     ) -> DistributedNodeProtocol:
         """
-        Return the lowest common ancestor using node-local information.
+        Climb from node1 until its subtree contains node2.
 
         Parameters
         ----------
@@ -284,7 +310,8 @@ class DistributedNetworkMixin:
         lca: DistributedNodeProtocol,
     ) -> bool:
         """
-        Return True if the step is a single rotation or semi-splay.
+        Choose a single promotion when the parent is the LCA or when
+        a double promotion would pass the waiting partner.
 
         Parameters
         ----------
@@ -310,7 +337,7 @@ class DistributedNetworkMixin:
         lca: DistributedNodeProtocol,
     ) -> list[DistributedNodeProtocol]:
         """
-        Return the nodes whose child links change in the step of node.
+        Reserve the promotion path and the parent just above it.
 
         Parameters
         ----------

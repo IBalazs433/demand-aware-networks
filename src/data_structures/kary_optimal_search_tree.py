@@ -1,214 +1,187 @@
-"""
-Class representing a k-ary optimal search tree.
-"""
+"""Optimal successful searches with separate left and right forests."""
 
 from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Iterable
+from itertools import accumulate
 from math import inf
 
 from .kary_search_tree import KArySearchTree, SplitChoice, TreeChoices
-
 
 DPCost = list[list[list[float]]]
 
 
 class KAryOptimalSearchTree(KArySearchTree):
     """
-    Class representing a k-ary optimal search tree.
-
-    The tree minimizes the total search cost for the given access sequence.
-    After initialization, all keys are inserted using the computed fixed
-    dynamic-programming choices.
+    Minimize the total search cost over trees built from left and right
+    forests.
 
     Parameters
     ----------
     node_keys : Iterable[int]
-        Unique keys to store in the tree.
+        Distinct identifiers from 0 to n - 1.
     access_seq : Iterable[int]
-        Accesses whose frequencies determine the optimum.
+        Sequence of accesses to existing identifiers.
     k : int, default=3
-        The maximum number of children per node.
+        Maximum number of children per node. Must be at least two.
 
     Attributes
     ----------
-    root : KAryNode | None
-        The root node of the optimal k-ary tree.
+    root : KAryNode or None
+        Root of the current tree, or None for an empty tree.
+    k : int
+        Maximum number of children per node.
     total_search_cost : int
-        Cumulative number of nodes visited during all searches.
-    cumulative_search_costs : list[int]
-        Cumulative search costs after each search.
+        Total number of nodes visited during all searches.
+    cumulative_search_costs : list of int
+        Running total of visited nodes after each access.
     frequencies : Counter[int]
-        The frequencies of each key in the access sequence.
+        Number of occurrences of each identifier in the access sequence.
     dp_cost : DPCost
-        Minimum cost for each interval and number of forest roots.
+        Entry [i][j][t] gives the minimum cost of t trees covering sorted
+        positions i through j.
     tree_choice : TreeChoices
-        Root and forest choices for each interval.
+        Entry [i][j] stores the root index and the left and right subtree
+        counts.
     split_choice : SplitChoice
-        Split points used to reconstruct forests with multiple roots.
+        Entry [i][j][t] gives the final index of the first tree in a forest
+        of t trees.
 
     Methods
     -------
     _optimal_kary_tree_dp(frequencies, k)
-        Compute dynamic-programming costs and reconstruction choices.
-    _forest_cost(costs, start, end, count, k)
-        Return the cost of a forest interval.
+        Compute optimal trees and forests in increasing order of interval
+        length.
+    _forest_cost(start, end, count, k)
+        Look up the cost of an interval with a specified number of roots.
+
+    Notes
+    -----
+    Each child subtree lies entirely on one side of its parent identifier.
+    All k positions may be used on one side. The optimum is restricted to
+    this model. The dynamic programming tables require O(n^3 k) time and
+    O(n^2 k) space.
     """
 
     def __init__(
-        self,
-        node_keys: Iterable[int],
-        access_seq: Iterable[int],
-        k: int = 3,
+        self, node_keys: Iterable[int], access_seq: Iterable[int], k: int = 3
     ) -> None:
         """
-        Initialize a new optimal k-ary search tree.
+        Initialize the KAryOptimalSearchTree instance.
         """
-        node_keys_list: list[int] = sorted(list(node_keys))
-        access_seq_list: list[int] = list(access_seq)
-
-        if k < 1:
-            raise ValueError("k must be at least 1")
-
-        self.frequencies: Counter[int] = Counter(access_seq_list)
-        frequencies: list[int] = [
-            self.frequencies[key] for key in node_keys_list
-        ]
-
+        if k < 2:
+            raise ValueError("k must be at least 2")
+        keys = sorted(node_keys)
+        accesses = list(access_seq)
+        self.frequencies = Counter(accesses)
+        frequencies = [self.frequencies[key] for key in keys]
         self.dp_cost, self.tree_choice, self.split_choice = (
             self._optimal_kary_tree_dp(frequencies, k)
         )
-
         super().__init__(
-            node_keys_list,
-            access_seq=access_seq_list,
-            k=k,
-            insertion_strategy="fixed",
-            tree_choice=self.tree_choice,
-            split_choice=self.split_choice,
+            keys, accesses, k=k, insertion_strategy="fixed",
+            tree_choice=self.tree_choice, split_choice=self.split_choice,
         )
 
     @classmethod
     def _optimal_kary_tree_dp(
-        cls,
-        frequencies: list[int],
-        k: int,
-    ) -> tuple[
-        DPCost,
-        TreeChoices,
-        SplitChoice,
-    ]:
+        cls, frequencies: list[int], k: int
+    ) -> tuple[DPCost, TreeChoices, SplitChoice]:
         """
-        Compute minimum costs and reconstruction choices by dynamic programming.
+        Compute optimal trees and forests in increasing order of interval
+        length.
 
         Parameters
         ----------
         frequencies : list[int]
-            The frequency of each key.
+            Access counts in increasing identifier order.
         k : int
-            The maximum number of children per node.
+            Maximum number of children per node. Must be at least two.
 
         Returns
         -------
         costs : DPCost
-            Minimum costs for each interval and forest count.
-        tree_choice : TreeChoices
-            Root and forest choices for each interval.
-        split_choice : SplitChoice
-            Split points for forests with multiple roots.
+            Minimum search costs for each interval and forest size.
+        trees : TreeChoices
+            Root index and left and right forest sizes for each tree.
+        splits : SplitChoice
+            First split position for each forest with multiple roots.
+
+        Notes
+        -----
+        For each candidate root, the right forest budget increases as the left
+        count decreases. Keeping the best right cost so far takes O(k) time per
+        root.
         """
-        # Compute prefix sums of frequencies for efficient interval weight calculation.
-        size = len(frequencies)
-        prefix_sums = [0] * (size + 1)
-        for index, frequency in enumerate(frequencies):
-            prefix_sums[index + 1] = prefix_sums[index] + frequency
-
-        # Initialize the cost, tree choice, and split choice matrices for dynamic programming.
-        costs: DPCost = [
-            [[inf] * (k + 1) for _ in range(size)]
-            for _ in range(size)
+        n = len(frequencies)
+        prefix = list(accumulate(frequencies, initial=0))
+        costs = [[[inf] * (k + 1) for _ in range(n)] for _ in range(n)]
+        trees: TreeChoices = [[None] * n for _ in range(n)]
+        splits: SplitChoice = [
+            [[None] * (k + 1) for _ in range(n)] for _ in range(n)
         ]
-        tree_choice: TreeChoices = [
-            [None] * size for _ in range(size)
-        ]
-        split_choice: SplitChoice = [
-            [[None] * (k + 1) for _ in range(size)]
-            for _ in range(size)
-        ]
+        empty = [0] + [inf] * k
 
-        # Fill the cost, tree choice, and split choice matrices using dynamic programming.
-        # Consider all possible roots and forest counts for the current interval and choose 
-        for interval_size in range(1, size + 1):
-            for start in range(size - interval_size + 1):
-                end = start + interval_size - 1
-                weight = prefix_sums[end + 1] - prefix_sums[start]
-                best_cost = inf
+        for length in range(1, n + 1):
+            for i in range(n - length + 1):
+                j = i + length - 1
+                weight = prefix[j + 1] - prefix[i]
+                row = costs[i][j]
+                for r in range(i, j + 1):
+                    left = costs[i][r - 1] if r > i else empty
+                    right = costs[r + 1][j] if r < j else empty
 
-                for root in range(start, end + 1):
-                    for left_count in range(k + 1):
-                        left_cost = cls._forest_cost(
-                            costs, start, root - 1, left_count, k
-                        )
-                        for right_count in range(k + 1 - left_count):
-                            right_cost = cls._forest_cost(
-                                costs, root + 1, end, right_count, k
-                            )
-                            cost = left_cost + right_cost + weight
-                            if cost < best_cost:
-                                best_cost = cost
-                                tree_choice[start][end] = (
-                                    root, left_count, right_count
-                                )
+                    # Increase the right budget while decreasing the left count.
+                    # Prefer the smallest counts on ties, as in the original DP.
+                    best_right = 0
+                    best_for_root = inf
+                    for budget in range(k + 1):
+                        if right[budget] < right[best_right]:
+                            best_right = budget
+                        a = k - budget
+                        cost = left[a] + right[best_right] + weight
+                        if cost <= best_for_root and cost < row[1]:
+                            best_for_root = cost
+                            choice = (r, a, best_right)
+                    if best_for_root < row[1]:
+                        row[1] = best_for_root
+                        trees[i][j] = choice
 
-                costs[start][end][1] = best_cost
-
-                for count in range(2, k + 1):
-                    best_cost = inf
-                    for split in range(start, end):
-                        cost = (
-                            costs[start][split][1]
-                            + cls._forest_cost(costs, split + 1, end, count - 1, k)
-                        )
-                        if cost < best_cost:
-                            best_cost = cost
-                            split_choice[start][end][count] = split
-                    costs[start][end][count] = best_cost
-
-        return costs, tree_choice, split_choice
+                for t in range(2, min(k, length) + 1):
+                    for l in range(i, j - t + 2):
+                        cost = costs[i][l][1] + costs[l + 1][j][t - 1]
+                        if cost < row[t]:
+                            row[t] = cost
+                            splits[i][j][t] = l
+        return costs, trees, splits
 
     @staticmethod
     def _forest_cost(
-        costs: DPCost,
-        start: int,
-        end: int,
-        count: int,
-        k: int,
+        costs: DPCost, start: int, end: int, count: int, k: int
     ) -> float:
         """
-        Return the cost of a forest interval, or infinity if it is impossible.
+        Look up the cost of an interval with a specified number of roots.
 
         Parameters
         ----------
         costs : DPCost
-            Minimum costs for intervals and forest counts.
+            Table of minimum costs indexed by interval and tree count.
         start : int
-            The starting index of the interval.
+            First index of the interval, inclusive.
         end : int
-            The ending index of the interval.
+            Last index of the interval, inclusive.
         count : int
-            The number of roots in the forest.
+            Number of trees in the forest.
         k : int
-            The maximum number of roots allowed in the forest.
+            Maximum number of forest roots allowed.
 
         Returns
         -------
         float
-            The minimum cost for the specified interval and forest count.
+            Minimum cost, or infinity for an infeasible state. An empty interval
+            with zero roots costs zero.
         """
         if start > end:
             return 0 if count == 0 else inf
-        if not 1 <= count <= k:
-            return inf
-        return costs[start][end][count]
-    
+        return costs[start][end][count] if 1 <= count <= k else inf
