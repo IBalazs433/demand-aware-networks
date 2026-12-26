@@ -41,6 +41,18 @@ class KArySearchTree:
         Root of the current tree, or None for an empty tree.
     k : int
         Maximum number of children per node.
+    num_accesses : int
+        Number of searches, including unsuccessful searches.
+    total_restructuring_cost : int
+        Total rotation units, zero for static trees.
+    total_access_cost : int
+        Search cost plus restructuring cost, excluding construction.
+    cumulative_restructuring_costs : list[int]
+        Running rotation units after each access.
+    cumulative_access_costs : list[int]
+        Running total access costs, computed on demand.
+    average_search_cost, average_restructuring_cost, average_access_cost : float
+        Corresponding totals per access, or zero for an empty sequence.
     total_search_cost : int
         Total number of nodes visited during all searches.
     cumulative_search_costs : list of int
@@ -104,6 +116,8 @@ class KArySearchTree:
         self.root: KAryNode | None = None
         self.k: int = k
         self.total_search_cost: int = 0
+        self.total_restructuring_cost: int = 0
+        self.cumulative_restructuring_costs: list[int] = []
         self.cumulative_search_costs: list[int] = []
 
         self._rng: random.Random = random.Random(seed)
@@ -121,6 +135,43 @@ class KArySearchTree:
 
         for key in access_seq:
             self._search(key)
+
+    @property
+    def num_accesses(self) -> int:
+        """Number of processed accesses."""
+        return len(self.cumulative_search_costs)
+
+    @property
+    def total_access_cost(self) -> int:
+        """Sum of visited nodes and rotation units."""
+        return self.total_search_cost + self.total_restructuring_cost
+
+    @property
+    def cumulative_access_costs(self) -> list[int]:
+        """Return a new list of cumulative access costs."""
+        return [
+            search + restructuring
+            for search, restructuring in zip(
+                self.cumulative_search_costs, self.cumulative_restructuring_costs
+            )
+        ]
+
+    @property
+    def average_search_cost(self) -> float:
+        """Mean number of nodes visited per access."""
+        return self.total_search_cost / self.num_accesses if self.num_accesses else 0.0
+
+    @property
+    def average_restructuring_cost(self) -> float:
+        """Mean number of rotation units per access."""
+        if not self.num_accesses:
+            return 0.0
+        return self.total_restructuring_cost / self.num_accesses
+
+    @property
+    def average_access_cost(self) -> float:
+        """Mean combined cost per access."""
+        return self.total_access_cost / self.num_accesses if self.num_accesses else 0.0
 
     def _build_fixed_tree(
         self, node_keys: list[int], tree_choice: TreeChoices,
@@ -372,4 +423,5 @@ class KArySearchTree:
             ]
         self.total_search_cost += cost
         self.cumulative_search_costs.append(self.total_search_cost)
+        self.cumulative_restructuring_costs.append(self.total_restructuring_cost)
         return current_node

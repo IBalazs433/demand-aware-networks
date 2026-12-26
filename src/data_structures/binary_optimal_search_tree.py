@@ -27,10 +27,26 @@ class BinaryOptimalSearchTree(BinarySearchTree):
         Number of accesses to each identifier. Unused keys have count zero.
     root : BinaryNode or None
         Root of the reconstructed tree, or None for an empty set of keys.
+    num_accesses : int
+        Number of processed accesses.
     total_search_cost : int
         Sum of search costs over the supplied sequence.
+    total_restructuring_cost : int
+        Always zero because the tree is static.
+    total_access_cost : int
+        Equal to the total search cost.
     cumulative_search_costs : list[int]
-        Running total after each access in the original sequence order.
+        Running search cost after each access.
+    cumulative_restructuring_costs : list[int]
+        Sequence of zeros, one for each access.
+    cumulative_access_costs : list[int]
+        Running total access cost after each access.
+    average_search_cost : float
+        Average search cost per access.
+    average_restructuring_cost : float
+        Always zero because the tree is static.
+    average_access_cost : float
+        Equal to the average search cost.
 
     Methods
     -------

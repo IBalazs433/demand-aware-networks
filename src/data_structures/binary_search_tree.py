@@ -1,4 +1,4 @@
-"""Static binary search tree with search cost counters."""
+"""Static binary search tree with search and access cost counters."""
 
 from __future__ import annotations
 
@@ -30,17 +30,33 @@ class BinarySearchTree:
         Class used to create each node. Subclasses may override it.
     root : BinaryNode or None
         Root of the tree, or None for an empty tree.
+    num_accesses : int
+        Number of processed accesses.
     total_search_cost : int
         Total number of nodes visited during searches.
+    total_restructuring_cost : int
+        Total number of elementary restructuring operations.
+    total_access_cost : int
+        Sum of the search and restructuring costs.
     cumulative_search_costs : list[int]
-        Running total after each access, excluding construction.
+        Running search cost after each access.
+    cumulative_restructuring_costs : list[int]
+        Running restructuring cost after each access.
+    cumulative_access_costs : list[int]
+        Running total access cost after each access.
+    average_search_cost : float
+        Average search cost per access.
+    average_restructuring_cost : float
+        Average restructuring cost per access.
+    average_access_cost : float
+        Average total cost per access.
 
     Methods
     -------
     _insert(key)
-        Insert one new identifier without changing the search counters.
+        Insert one new identifier without changing the cost counters.
     _search(key)
-        Find a node and record the number of visited nodes.
+        Find a node and record the access costs.
 
     Raises
     ------
@@ -50,7 +66,9 @@ class BinarySearchTree:
     Notes
     -----
     A successful search at depth d costs d + 1, including the root and
-    the matching node. Inserting sorted keys in fixed order forms a chain.
+    the matching node. Static trees incur no restructuring costs.
+    Tree construction is excluded from all cost measurements.
+    Average costs are zero for an empty access sequence.
     """
 
     node_class = BinaryNode
@@ -67,8 +85,13 @@ class BinarySearchTree:
             raise ValueError("insertion_strategy must be 'fixed' or 'random'")
 
         self.root: BinaryNode | None = None
+
         self.total_search_cost: int = 0
+        self.total_restructuring_cost: int = 0
+
         self.cumulative_search_costs: list[int] = []
+        self.cumulative_restructuring_costs: list[int] = []
+
         self._rng = random.Random(seed)
         keys = list(node_keys)
         if insertion_strategy == "random":
@@ -78,6 +101,42 @@ class BinarySearchTree:
             self._insert(key)
         for key in access_seq:
             self._search(key)
+
+    @property
+    def num_accesses(self) -> int:
+        """Number of processed accesses."""
+        return len(self.cumulative_search_costs)
+
+    @property
+    def total_access_cost(self) -> int:
+        """Sum of search and restructuring costs."""
+        return self.total_search_cost + self.total_restructuring_cost
+
+    @property
+    def cumulative_access_costs(self) -> list[int]:
+        """Running total access cost after each access."""
+        return [
+            search + restructuring
+            for search, restructuring in zip(
+                self.cumulative_search_costs,
+                self.cumulative_restructuring_costs,
+            )
+        ]
+
+    @property
+    def average_search_cost(self) -> float:
+        """Average number of visited nodes per access."""
+        return self.total_search_cost / self.num_accesses if self.num_accesses else 0.0
+
+    @property
+    def average_restructuring_cost(self) -> float:
+        """Average restructuring cost per access."""
+        return self.total_restructuring_cost / self.num_accesses if self.num_accesses else 0.0
+
+    @property
+    def average_access_cost(self) -> float:
+        """Average total cost per access."""
+        return self.total_access_cost / self.num_accesses if self.num_accesses else 0.0
 
     def _insert(self, key: int) -> BinaryNode:
         """
@@ -113,7 +172,7 @@ class BinarySearchTree:
 
     def _search(self, key: int) -> BinaryNode | None:
         """
-        Search from the root and update both search cost counters.
+        Search from the root and update the cost counters.
 
         Parameters
         ----------
@@ -124,7 +183,7 @@ class BinarySearchTree:
         -------
         BinaryNode or None
             Matching node, or None if the search reaches an empty position.
-            Only visited nodes contribute to the cost.
+            Only visited nodes contribute to the search cost.
         """
         current = self.root
         cost = 0
@@ -139,4 +198,6 @@ class BinarySearchTree:
 
         self.total_search_cost += cost
         self.cumulative_search_costs.append(self.total_search_cost)
+        self.cumulative_restructuring_costs.append(self.total_restructuring_cost)
+
         return current

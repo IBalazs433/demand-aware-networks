@@ -108,6 +108,11 @@ def test_cost_and_rotations_accumulate_over_the_access_sequence():
     assert tree.total_search_cost == 5
     assert tree.total_rotations == 3
     assert tree.cumulative_rotations == [1, 3]
+    assert tree.total_access_cost == 8
+    assert tree.cumulative_access_costs == [3, 8]
+    assert tree.average_search_cost == 2.5
+    assert tree.average_restructuring_cost == 1.5
+    assert tree.average_access_cost == 4.0
     assert_bst_invariants(tree, (5, 10, 15))
 
 

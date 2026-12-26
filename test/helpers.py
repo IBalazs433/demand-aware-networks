@@ -51,13 +51,28 @@ def assert_costs_consistent(tree, access_seq):
 
 
 def assert_splay_network_counters(network, request_count):
-    """Check rotation cost separately from successful communication counts."""
-    assert network.total_communication_cost == request_count
-    assert network.cumulative_communication_costs == list(range(1, request_count + 1))
+    """Check service, restructuring and combined performance counters."""
+    if request_count:
+        assert network.total_service_cost == network.cumulative_service_costs[-1]
+    else:
+        assert network.total_service_cost == 0
+    assert len(network.cumulative_service_costs) == request_count
+    assert len(network.cumulative_restructuring_costs) == request_count
+    assert network.total_communication_cost == (
+        network.total_service_cost + network.total_restructuring_cost
+    )
+    assert network.cumulative_communication_costs == [
+        service + restructuring
+        for service, restructuring in zip(
+            network.cumulative_service_costs,
+            network.cumulative_restructuring_costs,
+        )
+    ]
     rotations = network.cumulative_rotations
     assert len(rotations) == request_count
     assert rotations == sorted(rotations)
     assert network.total_rotations == (rotations[-1] if rotations else 0)
+    assert network.cumulative_restructuring_costs == rotations
 
 
 def static_cost(depths, access_seq):

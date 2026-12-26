@@ -27,14 +27,52 @@ class DistributedBinarySplayTreeNetwork(DistributedNetworkMixin, BinarySplayTree
 
     Attributes
     ----------
-    root : DistributedBinaryNode or None
-        Root after the last round.
     rounds : int
-        Number of simulated rounds.
-    total_communication_cost : int
-        Combined communication and rotation units, as in the original API.
+        Number of rounds from the first arrival through final completion.
+    active_requests_per_round : list[int]
+        Arrived, unfinished requests, including those still awaiting pairing.
+    progressed_requests_per_round : list[int]
+        Distinct requests with a step or communication, as in the original API.
+    restructuring_requests_per_round : list[int]
+        Distinct requests with at least one step, excluding communication alone.
+    steps_per_round : list[int]
+        Number of accepted clusters. Both endpoints may step in one round.
+    completed_requests_per_round : list[int]
+        Number of pairs that communicated after the round's updates.
     total_steps : int
-        Number of single or double restructuring steps.
+        Work in steps. Each single or double promotion counts once.
+    total_rotations : int
+        Rotation units. Double promotions count twice.
+    total_service_cost : int
+        One unit per completed communication.
+    total_communication_cost : int
+        Service plus elementary restructuring units.
+    cumulative_communication_costs, cumulative_rotations : list[int]
+        Prefix sums of combined costs and rotation units in input order,
+        independent of the order in which requests complete.
+    completion_rounds : list[int]
+        One-based completion round indexed by zero-based request index.
+
+    total_work, makespan : int
+        Accepted steps and elapsed rounds, also exposed as total_steps and rounds.
+    num_single_steps, num_double_steps : int
+        Executed promotions costing one or two rotation units.
+    cumulative_service_costs, cumulative_restructuring_costs, cumulative_work : list[int]
+        Prefix totals in input order. Each completed request contributes one
+        service unit. Either endpoint can contribute to the request's work.
+    cumulative_makespans : list[int]
+        First round by which every request through each input index has
+        completed in this run. Later arrivals can affect these times.
+    proposed_cluster_sizes, cluster_sizes : list[int]
+        Member counts of all proposed and accepted clusters respectively,
+        in round and priority order. A retry is a new proposal.
+    cluster_proposals_per_round, rejected_clusters_per_round : list[int]
+        Counts before approval and counts denied by the scheduler.
+    cluster_rejection_rate : float or None
+        Fraction of proposals denied, undefined without proposals.
+    average_cluster_size, average_proposed_cluster_size : float or None
+        Means over accepted clusters and all proposals, respectively.
+        An empty sample gives None.
 
     Notes
     -----

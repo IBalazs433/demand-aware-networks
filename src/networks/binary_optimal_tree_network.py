@@ -23,11 +23,17 @@ class BinaryOptimalTreeNetwork(BinaryTreeNetwork):
     Attributes
     ----------
     root : BinaryNode or None
-        Root of the chosen network, or None for an empty tree.
+        Root of the network, or None for an empty tree.
+    total_service_cost : int
+        Sum of distances in edges between communicating endpoints.
+    total_restructuring_cost : int
+        Zero on a fixed topology.
     total_communication_cost : int
-        Minimum total distance in edges for the supplied requests.
-    cumulative_communication_costs : list[int]
-        Running communication cost on the chosen fixed topology.
+        Sum of service and restructuring costs.
+    cumulative_service_costs, cumulative_restructuring_costs, cumulative_communication_costs : list[int]
+        Running totals after each request.
+    average_service_cost, average_restructuring_cost, average_communication_cost : float
+        Per-request means, zero for an empty sequence.
 
     Methods
     -------

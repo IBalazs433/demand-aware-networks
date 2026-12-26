@@ -29,18 +29,23 @@ class OptimalKAryTreeNetwork(KAryTreeNetwork):
         Requests represented as sender and receiver key pairs.
     k : int, default=3
         Maximum number of children per node, at least two.
-
+    
     Attributes
     ----------
+    root : KAryNode or None
+        Root of the network, or None for an empty tree.
     request_seq : list[tuple[int, int]]
-        Sequence used for both optimization and evaluation.
-    root : KAryNode | None
-        The root node of the k-ary tree.
+        Requests supplied to the constructor.
+    num_requests : int
+        Number of processed input pairs, including zero-cost pairs.
+    total_service_cost, total_restructuring_cost : int
+        Service and elementary restructuring units.
     total_communication_cost : int
-        The total communication cost incurred by the network.
-    cumulative_communication_costs : list[int]
-        Cumulative communication costs after each request.
-
+        Service plus restructuring, excluding construction and lookup.
+    cumulative_service_costs, cumulative_restructuring_costs, cumulative_communication_costs : list[int]
+        Running totals in request order.
+    average_service_cost, average_restructuring_cost, average_communication_cost : float
+        Per-request means, zero for an empty sequence.
     Methods
     -------
     _interval_weights(num_nodes, request_matrix)

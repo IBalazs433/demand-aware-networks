@@ -1,4 +1,4 @@
-"""Binary splay tree with separate search and rotation costs."""
+"""Binary splay tree with separate search and restructuring costs."""
 
 from __future__ import annotations
 
@@ -28,14 +28,30 @@ class BinarySplayTree(BinarySearchTree):
     ----------
     root : BinaryNode or None
         Current root, or None for an empty tree.
+    num_accesses : int
+        Number of processed accesses.
     total_search_cost : int
         Number of nodes visited across all searches before splaying.
+    total_restructuring_cost : int
+        Number of individual rotations. A double rotation contributes two.
+    total_access_cost : int
+        Sum of the search and restructuring costs.
     cumulative_search_costs : list[int]
         Running search cost after each access.
+    cumulative_restructuring_costs : list[int]
+        Running restructuring cost after each access.
+    cumulative_access_costs : list[int]
+        Running total access cost after each access.
+    average_search_cost : float
+        Average search cost per access.
+    average_restructuring_cost : float
+        Average restructuring cost per access.
+    average_access_cost : float
+        Average total cost per access.
     total_rotations : int
-        Number of individual rotations. A double rotation contributes two.
+        Alias for total_restructuring_cost.
     cumulative_rotations : list[int]
-        Running rotation count after each access, including root accesses.
+        Alias for cumulative_restructuring_costs.
 
     Methods
     -------
@@ -51,9 +67,9 @@ class BinarySplayTree(BinarySearchTree):
     Notes
     -----
     Construction uses ordinary BST insertion. A successful search at
-    depth d visits d + 1 nodes and performs d rotations. After m successful
-    searches, total_search_cost equals total_rotations + m, provided no
-    additional rotations were performed outside those searches.
+    depth d visits d + 1 nodes and performs d rotations, giving a total
+    access cost of 2d + 1. Tree construction is excluded from all cost
+    measurements.
     """
 
     def __init__(
@@ -63,15 +79,31 @@ class BinarySplayTree(BinarySearchTree):
         insertion_strategy: Literal["fixed", "random"] = "random",
         seed: int | None = None,
     ) -> None:
-        """Initialize rotation counters before the base class processes accesses."""
-        self.total_rotations: int = 0
-        self.cumulative_rotations: list[int] = []
+        """Build the initial tree and process the access sequence."""
         super().__init__(
             node_keys=node_keys,
             access_seq=access_seq,
             insertion_strategy=insertion_strategy,
             seed=seed,
         )
+
+    @property
+    def total_rotations(self) -> int:
+        """Total number of individual rotations."""
+        return self.total_restructuring_cost
+
+    @total_rotations.setter
+    def total_rotations(self, value: int) -> None:
+        self.total_restructuring_cost = value
+
+    @property
+    def cumulative_rotations(self) -> list[int]:
+        """Running rotation count after each access."""
+        return self.cumulative_restructuring_costs
+
+    @cumulative_rotations.setter
+    def cumulative_rotations(self, value: list[int]) -> None:
+        self.cumulative_restructuring_costs = value
 
     def _search(self, key: int) -> BinaryNode | None:
         """
@@ -90,13 +122,15 @@ class BinarySplayTree(BinarySearchTree):
 
         Notes
         -----
-        Each call appends one entry to both cumulative histories, even
-        when the rotation count remains unchanged.
+        Each access contributes one entry to both cumulative histories,
+        including accesses that require no rotations.
         """
         node = super()._search(key)
         if node is not None:
             self._splay(node)
-        self.cumulative_rotations.append(self.total_rotations)
+
+        self.cumulative_restructuring_costs[-1] = self.total_restructuring_cost
+
         return node
 
     def _splay(self, node: BinaryNode) -> BinaryNode:
@@ -171,7 +205,7 @@ class BinarySplayTree(BinarySearchTree):
             parent.set_right(child)
 
         child.set_left(node)
-        self.total_rotations += 1
+        self.total_restructuring_cost += 1
 
     def _rotate_right(self, node: BinaryNode) -> None:
         """
@@ -203,4 +237,4 @@ class BinarySplayTree(BinarySearchTree):
             parent.set_right(child)
 
         child.set_right(node)
-        self.total_rotations += 1
+        self.total_restructuring_cost += 1

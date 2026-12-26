@@ -37,6 +37,18 @@ class KArySplayTree(KArySearchTree):
         Root of the current tree, or None for an empty tree.
     k : int
         Maximum number of children per node.
+    num_accesses : int
+        Number of searches, including unsuccessful searches.
+    total_restructuring_cost : int
+        Total rotation units, zero for static trees.
+    total_access_cost : int
+        Search cost plus restructuring cost, excluding construction.
+    cumulative_restructuring_costs : list[int]
+        Running rotation units after each access.
+    cumulative_access_costs : list[int]
+        Running total access costs, computed on demand.
+    average_search_cost, average_restructuring_cost, average_access_cost : float
+        Corresponding totals per access, or zero for an empty sequence.
     total_search_cost : int
         Total number of nodes visited during all searches.
     cumulative_search_costs : list of int
@@ -98,9 +110,6 @@ class KArySplayTree(KArySearchTree):
         """
         Initialize the KArySplayTree instance.
         """
-        self.total_rotations: int = 0
-        self.cumulative_rotations: list[int] = []
-
         super().__init__(
             node_keys=node_keys,
             access_seq=access_seq,
@@ -110,6 +119,24 @@ class KArySplayTree(KArySearchTree):
             tree_choice=tree_choice,
             split_choice=split_choice,
         )
+
+    @property
+    def total_rotations(self) -> int:
+        """Backward-compatible alias for total restructuring cost."""
+        return self.total_restructuring_cost
+
+    @total_rotations.setter
+    def total_rotations(self, value: int) -> None:
+        self.total_restructuring_cost = value
+
+    @property
+    def cumulative_rotations(self) -> list[int]:
+        """Backward-compatible alias for cumulative restructuring costs."""
+        return self.cumulative_restructuring_costs
+
+    @cumulative_rotations.setter
+    def cumulative_rotations(self, value: list[int]) -> None:
+        self.cumulative_restructuring_costs = value
 
     def _search(self, key: int) -> KAryNode | None:
         """
@@ -129,7 +156,7 @@ class KArySplayTree(KArySearchTree):
         node = super()._search(key)
         if node is not None:
             self._splay(node)
-        self.cumulative_rotations.append(self.total_rotations)
+        self.cumulative_restructuring_costs[-1] = self.total_restructuring_cost
         return node
 
     def _splay(self, node: KAryNode) -> None:
@@ -171,7 +198,7 @@ class KArySplayTree(KArySearchTree):
         )
 
         self._rebuild(parent, spec, leaves)
-        self.total_rotations += 1
+        self.total_restructuring_cost += 1
 
     def _k_splay(self, node: KAryNode) -> None:
         """
@@ -192,7 +219,7 @@ class KArySplayTree(KArySearchTree):
             spec = self._close_spec(node, parent, grandparent, keys)
 
         self._rebuild(grandparent, spec, leaves)
-        self.total_rotations += 2
+        self.total_restructuring_cost += 2
 
     def _distant_spec(
         self,

@@ -19,6 +19,25 @@ def test_node_states_match_paper():
     }
 
 
+@pytest.mark.parametrize(
+    ("network_class", "kwargs"),
+    [
+        (DistributedBinarySplayTreeNetwork, {}),
+        (DistributedKArySplayTreeNetwork, {"k": 3}),
+    ],
+)
+def test_distributed_work_and_makespan_metrics(network_class, kwargs):
+    network = network_class(range(8), [(0, 7), (1, 6)], seed=1, **kwargs)
+
+    assert network.total_work == network.total_steps
+    assert network.total_work == network.num_single_steps + network.num_double_steps
+    assert network.average_work == network.total_work / network.num_requests
+    assert network.makespan == network.rounds
+    assert network.throughput == network.total_service_cost / network.rounds
+    assert network.average_steps_per_round == network.total_work / network.rounds
+    assert network.cumulative_work[-1] == network.total_work
+
+
 def children(node):
     if hasattr(node, "children"):
         return tuple(node.children)

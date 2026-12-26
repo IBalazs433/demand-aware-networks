@@ -32,21 +32,22 @@ class KAryOptimalSearchTree(KArySearchTree):
         Root of the current tree, or None for an empty tree.
     k : int
         Maximum number of children per node.
+    num_accesses : int
+        Number of searches, including unsuccessful searches.
+    total_restructuring_cost : int
+        Total rotation units, zero for static trees.
+    total_access_cost : int
+        Search cost plus restructuring cost, excluding construction.
+    cumulative_restructuring_costs : list[int]
+        Running rotation units after each access.
+    cumulative_access_costs : list[int]
+        Running total access costs, computed on demand.
+    average_search_cost, average_restructuring_cost, average_access_cost : float
+        Corresponding totals per access, or zero for an empty sequence.
     total_search_cost : int
         Total number of nodes visited during all searches.
     cumulative_search_costs : list of int
         Running total of visited nodes after each access.
-    frequencies : Counter[int]
-        Number of occurrences of each identifier in the access sequence.
-    dp_cost : DPCost
-        Entry [i][j][t] gives the minimum cost of t trees covering sorted
-        positions i through j.
-    tree_choice : TreeChoices
-        Entry [i][j] stores the root index and the left and right subtree
-        counts.
-    split_choice : SplitChoice
-        Entry [i][j][t] gives the final index of the first tree in a forest
-        of t trees.
 
     Methods
     -------

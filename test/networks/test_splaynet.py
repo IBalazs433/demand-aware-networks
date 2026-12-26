@@ -74,6 +74,16 @@ def test_cumulative_costs_and_request_seq():
 
     assert network.request_seq == requests
     assert_splay_network_counters(network, len(requests))
+    assert network.average_service_cost == network.total_service_cost / len(requests)
+    assert network.average_restructuring_cost == (
+        network.total_restructuring_cost / len(requests)
+    )
+    assert network.average_communication_cost == (
+        network.total_communication_cost / len(requests)
+    )
+    assert network.total_work == network.num_single_steps + network.num_double_steps
+    assert network.average_work == network.total_work / len(requests)
+    assert network.cumulative_work[-1] == network.total_work
 
 
 @pytest.mark.parametrize("seed", range(5))
