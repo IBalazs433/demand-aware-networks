@@ -1,116 +1,31 @@
 # demand-aware-networks
 
-A Python implementation and simulation framework for demand-aware tree
-structures and network models. The project focuses on comparing how static,
-adaptive, optimal, and distributed algorithms respond to a workload of node
-accesses or pairwise requests.
+Python implementations and experiments for my MSc thesis on demand-aware data structures and networks at Eötvös Loránd University (ELTE).
 
-The repository is intended for reproducible experiments and applied-mathematics
-research. It is not a production network library.
+**[Read the MSc thesis (PDF)](thesis.pdf)** · [Experiment notebook](experiments/experiments.ipynb) · [Results and figures](experiments/final/)
 
-## Goal
+A search tree can reduce access costs by moving frequently accessed keys closer to the root. In a tree network, communication can start at any node, so the goal is to bring frequently communicating pairs closer together.
 
-The main goal is to measure and compare the cost of locating nodes or serving
-requests under different tree topologies and update strategies.
+The main contribution of the thesis is **distributed $k$-ary SplayNet**. It extends the cluster formation procedure of distributed binary SplayNet to support concurrent $k$-ary restructuring operations. The experiments examine how the maximum number of children per node and the locality of requests affect communication cost and completion time.
 
-The implemented models distinguish between:
+## Models and repository structure
 
-- search cost, measured by the number of visited nodes,
-- communication cost, measured by the path or work needed to serve requests,
-- structural work, measured by rotations or k-ary rebuild operations,
-- distributed makespan, measured in synchronous rounds.
+| Directory | Contents |
+| --- | --- |
+| [src/data_structures](src/data_structures/) | Binary and $k$-ary search trees, optimal static trees and splay trees |
+| [src/networks](src/networks/) | Static tree networks, optimal static networks and centralized SplayNet |
+| [src/distributed_networks](src/distributed_networks/) | Binary and $k$-ary SplayNet simulations with a shared round scheduler |
+| [src/nodes](src/nodes/) | Node types, routing arrays and distributed node states |
+| [src/workloads](src/workloads/) | Seeded generators for single-node accesses and pairwise requests |
+| [test](test/) | Unit tests, structural checks and exhaustive tests on small instances |
 
-## Implemented data structures
+The optimal static models use dynamic programming to choose a fixed tree for a known request sequence. The self-adjusting models update the tree as requests arrive. For $k$-ary networks, the static optimum is computed in the routing-based model, while SplayNet can redistribute routing keys independently of node identifiers.
 
-### Binary search tree
+The distributed simulator admits one request per synchronous round. A central scheduler selects disjoint clusters so that several requests can make progress in the same round. The simulator counts logical rounds and does not model individual messages or hardware delays.
 
-`BinarySearchTree` supports fixed insertion order or seeded random insertion.
-It provides private search and insertion operations, search-cost counters, and
-binary nodes with left, right, and parent links.
+## Setup
 
-### Binary optimal search tree
-
-`BinaryOptimalSearchTree` constructs a fixed binary tree that minimizes search
-cost for a complete access sequence. It uses dynamic programming and access
-frequencies, then inserts the chosen roots to realize the optimal structure.
-
-### Binary splay tree
-
-`BinarySplayTree` extends the binary search tree with splay operations. Each
-access moves the visited or boundary node toward the root using zig, zig-zig,
-and zig-zag rotations. Search cost and rotation counters are tracked separately.
-
-### K-ary search tree
-
-`KArySearchTree` maintains up to `k` children per node and routing separators
-for deciding which child contains a key. It supports fixed dynamic-programming
-construction and seeded random construction.
-
-### K-ary optimal search tree
-
-`KAryOptimalSearchTree` uses dynamic programming to construct a fixed k-ary
-forest and tree for a given access sequence. The `k` parameter limits the
-maximum number of children and forest roots.
-
-### K-ary splay tree
-
-`KArySplayTree` applies semi-splay and full k-ary splay operations to move a
-visited node toward the root. Semi-splays and full splays rebuild routing keys
-and child subtrees while preserving the k-ary invariant.
-
-## Networks
-
-Network classes evaluate pairwise requests on the corresponding static or
-adaptive tree structures.
-
-- `BinaryTreeNetwork` computes communication distance through a binary search tree.
-- `BinaryOptimalTreeNetwork` chooses a fixed optimal binary structure from a request matrix.
-- `BinarySplayTreeNetwork` performs SplayNet-style sender and receiver restructuring.
-- `KAryTreeNetwork` computes communication distance through a k-ary search tree.
-- `OptimalKAryTreeNetwork` constructs an optimal k-ary network from request weights.
-- `KArySplayTreeNetwork` applies k-ary splay restructuring to network requests.
-
-Most network requests are represented as `(sender_key, receiver_key)` pairs.
-Requests containing absent or equal keys should be treated as free requests;
-concrete implementations should still append one cumulative cost entry per
-request sequence position where that is part of the cost model.
-
-## Distributed networks
-
-The distributed modules provide centralized simulations of round-based
-network behavior. They do not simulate individual network messages or machine
-processes.
-
-- `DistributedBinarySplayTreeNetwork` schedules binary splay requests into rounds.
-- `DistributedKArySplayTreeNetwork` schedules k-ary splay requests into rounds.
-
-Assumptions:
-
-- Each request arrives in sequence, with request index `i` arriving in round `i + 1`.
-- Endpoint pairs persist until communication succeeds.
-- Each round prioritizes non-overlapping requests and clusters.
-- Node states track passive, climbing, waiting, and communicating behavior.
-- Communication has unit cost, while rotations or k-ary rebuilds contribute their own work.
-- The mixin computes makespan and cost centrally from the shared topology.
-
-This framework is designed for comparative simulation rather than a proof of
-protocol correctness or an implementation of a real distributed system.
-
-## Workload generators
-
-The workload module provides uniform, temporal, and hot-set generators:
-
-- `UniformWorkload`: independently generated distinct nodes per request.
-- `TemporalWorkload`: repeats the previous request with configurable probability.
-- `HotSetWorkload`: assigns higher selection probability to a randomly chosen hot set.
-
-Each class exposes `generate(seed=None)`, allowing seed overrides after
-construction. Existing `generate_*_workload(...)` functions remain available as
-compatibility wrappers.
-
-## Installation
-
-Python 3.10 or newer is recommended.
+Run the following commands from the repository root with Python 3.10 or later.
 
 ```bash
 python -m venv .venv
@@ -118,83 +33,53 @@ source .venv/bin/activate
 python -m pip install -r requirements.txt
 ```
 
-On Windows, activate the environment with:
+On Windows PowerShell, activate the environment with `.\.venv\Scripts\Activate.ps1`.
 
-```text
-.venv\Scripts\activate
-```
+## Example
 
-## Basic usage
+Simulate 1,000 uniformly sampled requests on a distributed 4-ary SplayNet with 100 nodes.
 
 ```python
-from src.data_structures import BinarySearchTree
+from src.distributed_networks import DistributedKArySplayTreeNetwork
 from src.workloads import UniformWorkload
 
-workload = UniformWorkload(
-    num_nodes=20,
-    num_requests=100,
-    dim=1,
-    seed=42,
-)
-accesses = workload.generate().tolist()
+requests = UniformWorkload(100, 1000, dim=2, seed=42).generate().tolist()
+network = DistributedKArySplayTreeNetwork(range(100), requests, k=4, seed=1)
 
-tree = BinarySearchTree(
-    range(20),
-    access_seq=accesses,
-    insertion_strategy="random",
-    seed=1,
-)
-
-print(tree.total_search_cost)
+print("Average cost per request:", network.average_communication_cost)
+print("Restructuring steps:", network.total_work)
+print("Rounds:", network.makespan)
 ```
 
-The package also supports k-ary and optimal constructions through
-`src.data_structures`, network models through `src.networks`, and distributed
-models through `src.distributed_networks`.
+Average cost includes service and restructuring, work counts restructuring steps, and makespan counts rounds.
 
-## Running tests
+## Reproducing the experiments
 
 ```bash
-python -m pytest -q
+python -m pip install matplotlib jupyterlab
+jupyter lab experiments/experiments.ipynb
 ```
 
-The tests cover node invariants, static and optimal structures, splay behavior,
-network communication costs, distributed round scheduling, and workload shapes.
+Set `PREVIEW` in the [notebook](experiments/experiments.ipynb), restart the kernel and run all cells. Each run writes CSV results and PDF figures to the selected directory.
 
-## Experiments
+| Setting | Repetitions per configuration | Output |
+| --- | ---: | --- |
+| `PREVIEW = True` | 3 | `experiments/preview/` |
+| `PREVIEW = False` | 10 | `experiments/final/` |
 
-The `experiments/` folder is reserved for thesis experiments, result
-generation, plotting, and configuration. A future structure may include:
+| Experiment | Comparison |
+| --- | --- |
+| E1 | Search costs and rotations in binary search trees |
+| E2 | Communication costs and rotations in binary networks |
+| E3 | Adaptation to changes in workload order |
+| E4 | Optimal static and self-adjusting networks as $k$ varies |
+| E5 | $k$-ary SplayNet as the network grows |
+| E6 | Effects of request repetition and hot-set probability |
+| E7 | Centralized and distributed communication costs and makespan |
+| E8 | Distributed makespan and the number of requests progressing per round |
 
-```text
-experiments/
-  configs/
-  scripts/
-  notebooks/
-  results/
-```
+The full network size sweep uses 20, 50, 100, 200 and 500 nodes, with a sequence of $10n$ requests for each size $n$. The arity sweep uses $k \in \{2,4,8,16,32\}$. The notebook sets separate seeds for workload generation and initial tree construction.
 
-Experiment scripts should accept explicit seed values and write machine-readable
-summaries so that tables and plots can be reproduced.
+## Tests
 
-## Repository status
-
-Some legacy or ternary modules may still be absent or outside the current
-public package exports. New research code should import currently exported
-binary and k-ary classes from `src.data_structures`, `src.networks`, and
-`src.distributed_networks`.
-
-## References
-
-Add the main literature for the thesis here. Suggested entries:
-
-- Sleator and Tarjan — self-adjusting binary search trees and splay trees.
-- Knuth — optimal binary search trees and dynamic programming.
-- Any or all sources used for k-ary search-tree and k-ary splay formulations.
-- Avin, Schmid, and the distributed demand-aware network literature used for
-  the round-based and cluster-based simulation.
-- Any workload-generation, experimental methodology, or reproducibility references.
-
-Example citation format:
-
-> Author(s). *Title*. Venue or publisher, year. DOI or URL.
+Run `python -m pytest -q` from the repository root. The tests check tree invariants, cost accounting and distributed scheduling. They also verify static optimality by exhaustive enumeration on small instances.
